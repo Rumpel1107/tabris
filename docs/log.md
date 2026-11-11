@@ -8,6 +8,10 @@
 > whoever runs Tabris (`CHANGELOG.md`). Why a decision was taken is `docs/decisions.md`; what is
 > pending is `docs/roadmap.md`.
 
+## 2026-11-11 — Item 35t closes: Tabris forgets because the distillation rewrites
+
+An exploration, no code; development stays paused (workspace `PLAN.md`, P8). Counted on production with two files of queries that select no content (`docs/35t/`), run by the owner: the distillation is the main cause, the history window a minor one, and reaching older conversation could not be counted for lack of a dated case. The instruction asks for the merge the counts show, so a better model was set aside as a first step. Memory's order changed (D19): new items 35u and 35v first, then 35g, then 35f; row 35t left the roadmap. Two things for whoever measures again: the queries pair a retired fact with its replacement by a 10-second window, because no row names what replaced it, so a chain can be overstated; and the `instructions` table is empty in production, so a standing instruction still lives as a fact.
+
 ## 2026-11-06 — The roadmap is reordered by the owner's pains, and copying comes before building
 
 An exploration, no code. The owner asked whether an open-source assistant could replace or feed Tabris. Hermes Agent, OpenClaw and nanobot were checked that day: all MIT, all built for one person per instance, OpenClaw with over a hundred tracked vulnerabilities — so Tabris stays the base and copies pieces, the code where the licence allows, the idea otherwise. The roadmap became one ordered list from the pains he found in use, memory first (D18); new items 35t (why it forgets), 55 (MCP client) and 56 (repositories, test environment only). Closed rows 35h, 35j and 37 left the roadmap; `docs/priority.local.md`, the gitignored working order of 2026-09-24, is deleted: the roadmap's `#` column is the only order. Before item 35t runs, its conversations are his and other users' real rows: nothing of their content enters this repository, and any model run on them is a paid run that needs his yes.
