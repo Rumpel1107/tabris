@@ -1,5 +1,9 @@
 import pytest
+from hypothesis import settings
 from unittest.mock import patch
+
+settings.register_profile("repeatable", derandomize=True, database=None, deadline=None)
+settings.load_profile("repeatable")
 
 
 def pytest_configure(config):

@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from core import freshness, providers
 from core.prompt import fence_user_input
+from hypothesis import given, strategies as st
 from unittest.mock import patch
 
 pytestmark = pytest.mark.real_verdict
@@ -63,3 +64,8 @@ def test_a_turn_with_no_words_is_stable_without_asking(mock_chat, user_input):
     # a captionless photo, a voice note that transcribed to nothing: nothing in it can have changed
     assert freshness.classify(user_input) == "stable"
     mock_chat.assert_not_called()
+
+
+@given(answer=st.one_of(st.none(), st.text()))
+def test_any_answer_reads_as_one_of_the_verdicts_or_as_none(answer):
+    assert freshness.parse_verdict(answer) in (*freshness.VERDICTS, None)

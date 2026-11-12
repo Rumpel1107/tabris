@@ -1,6 +1,14 @@
 import pytest
+from hypothesis import given, strategies as st
 
-from core.text import drop_unverifiable_links, split_message
+from core.text import drop_unverifiable_links, split_message, untraceable_urls
+
+LINKS = ["https://example.com/news", "https://ejemplo.org/noticias", "http://EXAMPLE.com/news/", "https://example.com/news?page=2"]
+FRAGMENTS = st.one_of(
+    st.text(max_size=12),
+    st.sampled_from(LINKS),
+    st.sampled_from(["\n", "\n\n", "- ", "1. ", " ", "**", ".", "#top"]),
+)
 
 
 def test_short_text_stays_whole():
@@ -84,3 +92,16 @@ def test_a_reply_without_links_is_returned_untouched():
 def test_no_piece_exceeds_the_limit(limit):
     text = "\n\n".join(f"Párrafo {n} con varias palabras dentro." * 20 for n in range(10))
     assert all(len(piece) <= limit for piece in split_message(text, limit))
+
+
+@given(text=st.text(), limit=st.integers(min_value=1, max_value=40))
+def test_any_text_splits_into_pieces_within_the_limit_losing_only_whitespace(text, limit):
+    pieces = split_message(text, limit)
+    assert all(0 < len(piece) <= limit for piece in pieces)
+    assert "".join("".join(pieces).split()) == "".join(text.split())
+
+
+@given(reply=st.lists(FRAGMENTS, max_size=14).map("".join), allowed=st.sets(st.sampled_from(LINKS)))
+def test_no_link_outside_the_allowed_ones_survives_in_any_reply(reply, allowed):
+    kept, _ = drop_unverifiable_links(reply, allowed)
+    assert untraceable_urls(kept, allowed) == []
