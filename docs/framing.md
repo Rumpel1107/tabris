@@ -1,10 +1,12 @@
-# Tabris — Master Plan
+# Framing — Tabris
 
 > **What goes in this document:** what Tabris is, who it is for, and what it deliberately is not.
 >
 > Not here: what is pending (`docs/roadmap.md`), why something was decided (`docs/decisions.md`), what happened (`docs/log.md`), the principles this project does not negotiate (`memory/constitution.md`), how it is built (`CONTRIBUTING.md`). Who this is built for, the constraints every project inherits, and the gate a repository passes before going public are not Tabris's to hold — they live in the workspace `PLAN.md`, one level above this repository.
 >
 > Owner: Rumpel · Last updated: 2026-09-24
+>
+> This was `PLAN.md` until 2026-11-12, moved here whole: it predates the framing template, and its phases and risks are shared out when development resumes (`docs/roadmap.md`, *Where the project stands*).
 
 ---
 

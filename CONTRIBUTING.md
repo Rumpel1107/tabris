@@ -1,6 +1,6 @@
 # Contributing to Tabris
 
-How this project is built and how to keep building it — for any collaborator, human or agent. **This file is the single source of truth for how the project is run:** setup, tests, code conventions and documentation upkeep. For what the product is see `PLAN.md`; for what is pending, `docs/roadmap.md`; for why something was decided, `docs/decisions.md`; for the principles this project does not negotiate, `memory/constitution.md` — this file states the actionable rule and points there instead of repeating the why.
+How this project is built and how to keep building it — for any collaborator, human or agent. **This file is the single source of truth for how the project is run:** setup, tests, code conventions and documentation upkeep. For what the product is see `docs/framing.md`; for what is pending, `docs/roadmap.md`; for why something was decided, `docs/decisions.md`; for the principles this project does not negotiate, `memory/constitution.md` — this file states the actionable rule and points there instead of repeating the why.
 
 ## Layout
 
@@ -44,7 +44,7 @@ incoming message
 - **The suite runs twice, neither run by hand.** `.github/workflows/ci.yml` runs `pytest` on every push and pull request to `main` — no keys, no network, nothing to configure. `tools/deploy.sh` runs it again on the server before restarting anything.
 - **Deploying and going back are the same command:** `sudo /opt/tabris/deploy.sh <tag>`, with the older tag to return. It checks the tag exists, installs dependencies only if `requirements.txt` moved, refuses a keys file missing a name from `.env.example`, runs the suite, restarts, and confirms the service came up; any failure returns the tag that was in service. Active is not working — the reply from Discord is what proves it.
 - **Review runs on the diff before anything is deployed.** `/code-review` for correctness plus reuse and efficiency, `/simplify` for quality alone, `/security-review` when the change touches secrets, personal data or anything reachable from a chat.
-- **Before removing something that looks unnecessary, find out why it is there.** The reason is rarely in the code: look in `PLAN.md`, in the item that introduced it, or in `docs/defects.md`. *Why: a defect row that cites a line is a fence — what reads as leftover complexity is the fix for something that already broke in production.*
+- **Before removing something that looks unnecessary, find out why it is there.** The reason is rarely in the code: look in `docs/framing.md`, in the item that introduced it, or in `docs/defects.md`. *Why: a defect row that cites a line is a fence — what reads as leftover complexity is the fix for something that already broke in production.*
 - **Vibe-coding boundary.** Scaffolding (UI, framework, deploy, boilerplate) may be generated fast. Domain logic (e.g. tax/payroll calculations) must be fully understood, owned, and tested — it is the product. Vibe-code how it looks; understand how it calculates.
 - **Memory writes auto-apply; other destructive actions stay human-confirmed.** Memory distillation applies automatically — soft-delete + `retired_at` keep every change reversible, and the user prunes via the forget flow. File changes and any non-reversible action are still confirmed by the user before being applied.
 
@@ -90,8 +90,6 @@ the "how":
 - **Locking down a new kind of personal data:** owner-only (`600`, or `700` for a directory) applied at the moment the file is created, never by a later sweep — a mode passed at directory creation is ignored when the directory already exists, so enforce it explicitly there.
 
 ## Keeping the documentation current
-
-**`PLAN.md`.** When a task is confirmed done, update it directly: mark the item ✅ and bump the "Last updated" date. This is the one file to edit without proposing first. Item descriptions stay **one line** — reasoning, alternatives and session narrative belong in the conversation, not in the roadmap.
 
 **`CHANGELOG.md`.** Internal, for whoever runs or tests this. Every change that someone using Tabris would notice gets its line under `[Unreleased]` **in the same change**, grouped as added, changed, fixed or removed; cutting a tag renames that section to the version. A change nobody outside the code would notice — a refactor, a test, a document — does not need an entry.
 

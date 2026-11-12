@@ -6,7 +6,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Status](https://img.shields.io/badge/status-in%20development-orange)](PLAN.md)
+[![Status](https://img.shields.io/badge/status-in%20development-orange)](docs/framing.md)
 [![Channels](https://img.shields.io/badge/channels-CLI%20%7C%20Discord-5865F2?logo=discord&logoColor=white)](#-cli-vs-discord)
 
 Self-hosted · Multi-user · Provider-agnostic
@@ -164,7 +164,7 @@ data/           SQLite database, local identity file and data exports — gitign
 
 | File | What it covers |
 |---|---|
-| [`PLAN.md`](PLAN.md) | Goals, decisions, architecture and roadmap — the single source of truth |
+| [`docs/framing.md`](docs/framing.md) | What Tabris is, who it is for and what it is not, with its phases and known risks |
 | [`AGENTS.md`](AGENTS.md) | Entry point for AI agents — holds no rules, points at the files that do |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How the project is run: setup, tests, code conventions, architecture patterns |
 

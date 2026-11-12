@@ -10,6 +10,8 @@ Each item keeps its id in bold (`34b`, `35j`...) because it is already cited els
 
 Development is paused since 2026-10-26 (workspace `PLAN.md`, P8); Tabris stays in production, in daily use. **The order below was set on 2026-11-06 from the pains the owner found in use (D18):** memory first, then what is already designed, then reach, then tools through MCP. **Inside memory, the order was set on 2026-11-11 from what item 35t counted (D19):** two short pieces first, then the distillation, then the search. The freeze exit criterion is unchanged (`PLAN.md` §2) and lands with item 39. Before building a pending item, the solution other open-source assistants already have is looked for and copied — the code where its licence allows, the idea otherwise (D18).
 
+**First on resuming, before any item below** (owner, 2026-11-12): `docs/framing.md` is the former `PLAN.md`, moved whole. Its content is shared out in an interview with the owner — what Tabris is, for whom and what it is not into the framing template; the MVP definition and the freeze's exit criterion to this file; each known risk to the decision that mitigates it.
+
 ## In order
 
 | # | Item | Status |
