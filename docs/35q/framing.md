@@ -197,3 +197,47 @@ proposals and the execution are one piece.
   this one, worded as this turn's task (Mantle's conditional instructions). It would take from the
   model the decision of whether an instruction applies — where the 2026-10-02 report failed — and
   helps the parts code cannot force.
+
+## Research for the proposal cycle (2026-11-11)
+
+How other assistants propose, confirm, announce, change and remove what a user asks them to keep.
+Read through a fetch tool that relays pages, so quotes are as relayed; OpenAI's own pages returned
+403, and the searches of Hermes's and OpenClaw's issues were cut short, so "not found" there is weak.
+
+- **Saving at once is the rule.** Hermes, OpenClaw, Letta, Open WebUI, ChatGPT, Gemini and Claude
+  save on the model's tool call with no proposal; Copilot asks first for what it inferred —
+  [Hermes memory](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/website/docs/user-guide/features/memory.md),
+  [OpenClaw memory](https://docs.openclaw.ai/concepts/memory),
+  [Open WebUI memory](https://docs.openwebui.com/features/chat-conversations/memory),
+  [Copilot memory](https://learn.microsoft.com/en-us/microsoft-365/copilot/copilot-personalization-memory).
+- **Where a gate exists it is structured.** Hermes's optional write approval is an inline prompt or
+  a command carrying the staged write's id; Letta, LangChain and the OpenAI Agents SDK take an
+  approve or reject bound to the call. No model reading a free-text reply as consent was found,
+  nor any measurement of one —
+  [Hermes write approval](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/tools/write_approval.py),
+  [Letta](https://docs.letta.com/guides/agents/human-in-the-loop),
+  [LangChain](https://docs.langchain.com/oss/python/langchain/human-in-the-loop),
+  [Agents SDK](https://openai.github.io/openai-agents-python/human_in_the_loop/).
+- **A notice written by code, not by the model.** Hermes and ChatGPT show one; nanobot's
+  documentation says a reply that claims to have understood a preference does not confirm it was
+  saved, and a ChatGPT report describes the model saying memory was updated with nothing stored —
+  [nanobot memory](https://raw.githubusercontent.com/HKUDS/nanobot/main/docs/memory.md),
+  [report](https://community.openai.com/t/chatgpt-reports-updating-memory-but-doesn-t-actually-do-it/962678).
+- **The documented losses come from background passes.** nanobot's pass promotes guesses and loses
+  batches, OpenClaw's defers entries silently at its cap, and Mem0's resolver deleted a valid
+  preference without a log line before version 3 made adding the only write. Hermes stages what a
+  background pass would change or remove —
+  [nanobot issue 4212](https://github.com/HKUDS/nanobot/issues/4212),
+  [OpenClaw issue 158897](https://github.com/openclaw/openclaw/issues/158897),
+  [Mem0](https://docs.mem0.ai/core-concepts/memory-operations/add).
+- **The attack that fits this design's shape.** A document told Gemini to save a memory when the
+  user next typed yes or no, and an ordinary reply triggered it; ChatGPT's memory tool was invoked
+  from a page and a document —
+  [Gemini](https://embracethered.com/blog/posts/2025/gemini-memory-persistence-prompt-injection/),
+  [ChatGPT](https://embracethered.com/blog/posts/2024/chatgpt-hacking-memories/). Here a proposal
+  is made only in a turn's first round and on a message with no attachment, and lapses on the next
+  turn (`plan.md` D3, D12); the misread of an ordinary reply is what stays open, and is measured
+  first (`plan.md` D33).
+- **An entry is addressed exactly.** Hermes matches by text and answers several matches with an
+  error; Open WebUI uses ids. A Hermes user showed its gate bypassed through a general file-write
+  tool — [issue 117818](https://github.com/NousResearch/hermes-agent/issues/117818).

@@ -8,6 +8,12 @@
 > whoever runs Tabris (`CHANGELOG.md`). Why a decision was taken is `docs/decisions.md`; what is
 > pending is `docs/roadmap.md`.
 
+## 2026-11-13 — Item 35q's first stretch is decided, and the model rosters go first
+
+An interview over three days, no code. The proposal cycle was compared with ten other assistants and frameworks (`docs/35q/framing.md`): the notice code writes and the store no background pass reaches are confirmed by their failures, and a model reading a free-text reply as consent has no precedent, so it is measured before anything is built on it. The stretch — eleven slices, its four bars, the line a proposal carries when its steps are not guaranteed — is `docs/35q/plan.md` D31 to D38; `docs/35q/tasks.md` is rewritten when the stretch starts. Sizing the block's measurement showed it would run on a primary absent from its provider's catalog, which put the rosters' evaluation first (D20).
+
+The session read this roadmap on its first day and not again; by the third, another session had closed item 35t and reordered memory (D19), and an order had been proposed to the owner against a roadmap two days old. A session that runs past a day reads the roadmap and the last commits again before proposing an order.
+
 ## 2026-11-11 — Item 35t closes: Tabris forgets because the distillation rewrites
 
 An exploration, no code; development stays paused (workspace `PLAN.md`, P8). Counted on production with two files of queries that select no content (`docs/35t/`), run by the owner: the distillation is the main cause, the history window a minor one, and reaching older conversation could not be counted for lack of a dated case. The instruction asks for the merge the counts show, so a better model was set aside as a first step. Memory's order changed (D19): new items 35u and 35v first, then 35g, then 35f; row 35t left the roadmap. Two things for whoever measures again: the queries pair a retired fact with its replacement by a 10-second window, because no row names what replaced it, so a chain can be overstated; and the `instructions` table is empty in production, so a standing instruction still lives as a fact.

@@ -1,5 +1,9 @@
 # Tasks — 35q · Standing orders survive the distillation
 
+> **Superseded below row 1, 2026-11-13.** The item is built in stretches (`plan.md` D31): the first
+> is eleven slices, decided in D31 to D38, and this list is rewritten from them when that stretch
+> starts. Rows 2 to 11 describe the item before it was widened and are not built from.
+>
 > **Reopened 2026-10-02.** The item's scope widened to carrying instructions out (`framing.md`,
 > amendment). Slice 1 stands as built; slices 2 to 11 are rewritten once the Spec and the Design
 > are, and nothing below row 1 is built from this version.
