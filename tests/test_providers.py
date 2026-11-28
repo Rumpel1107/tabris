@@ -3,7 +3,9 @@ import os
 import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+import pytest
 import unittest
+from types import SimpleNamespace
 from core import providers
 from core.providers import chat
 from unittest.mock import ANY, MagicMock, patch
@@ -148,6 +150,69 @@ def test_call_provider_omits_the_tool_choice_rather_than_sending_null(mock_get_c
 def test_chat_passes_the_tool_choice_through(mock_call):
     chat("general", [{"role": "user", "content": "hola"}], tool_choice=FORCED_SEARCH)
     assert mock_call.call_args[1]["tool_choice"] == FORCED_SEARCH
+
+
+def _completion(content, tool_calls=None):
+    choice = SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=tool_calls), finish_reason="length")
+    return SimpleNamespace(choices=[choice])
+
+
+TWO_LINKS = {"general": {"providers": [{"provider": "groq", "model": "first"}, {"provider": "groq", "model": "second"}]}}
+
+
+@pytest.mark.parametrize("empty", [None, "", "  \n"])
+@patch.dict(config.AGENT_ROLES, TWO_LINKS)
+@patch("core.providers._get_client")
+def test_an_empty_reply_falls_through_to_the_next_provider(mock_get_client, empty, caplog):
+    create = mock_get_client.return_value.chat.completions.create
+    create.side_effect = [_completion(empty), _completion("respuesta del respaldo")]
+    turn = [{"role": "user", "content": "hola"}, {"role": "tool", "tool_call_id": "c1", "content": "resultados"}]
+
+    with caplog.at_level("WARNING", logger="core.providers"):
+        assert chat("general", turn).content == "respuesta del respaldo"
+
+    # the next link writes from what the turn already holds: the searches made are not run again
+    assert [call.kwargs["messages"] for call in create.call_args_list] == [turn, turn]
+    assert "length" in caplog.text
+
+
+@patch.dict(config.AGENT_ROLES, TWO_LINKS)
+@patch("core.providers._get_client")
+def test_a_reply_that_only_asks_for_a_tool_is_not_empty(mock_get_client):
+    create = mock_get_client.return_value.chat.completions.create
+    create.return_value = _completion(None, tool_calls=["a tool call"])
+
+    assert chat("general", [{"role": "user", "content": "hola"}]).tool_calls == ["a tool call"]
+    create.assert_called_once()
+
+
+@pytest.mark.parametrize("text", ["hola", "hello"])
+@patch.dict(config.AGENT_ROLES, TWO_LINKS)
+@patch("core.providers._get_client")
+def test_chat_raises_empty_reply_when_every_link_answers_empty(mock_get_client, text):
+    mock_get_client.return_value.chat.completions.create.return_value = _completion("")
+
+    with pytest.raises(providers.EmptyReply):
+        chat("general", [{"role": "user", "content": text}])
+
+
+@patch.dict(config.AGENT_ROLES, TWO_LINKS)
+@patch("core.providers._get_client")
+def test_chat_keeps_the_all_failed_error_when_one_link_failed_another_way(mock_get_client):  # guard
+    mock_get_client.return_value.chat.completions.create.side_effect = [Exception("primario caido"), _completion("")]
+
+    with pytest.raises(RuntimeError, match="All providers failed"):
+        chat("general", [{"role": "user", "content": "hola"}])
+
+
+@pytest.mark.parametrize("text", ["hola", "hello"])
+@patch.dict(config.AGENT_ROLES, {"general": {"providers": []}})
+@patch("core.providers._get_client")
+def test_a_role_with_no_provider_is_an_error_and_not_an_empty_reply(mock_get_client, text):
+    with pytest.raises(RuntimeError):
+        chat("general", [{"role": "user", "content": text}])
+
+    mock_get_client.assert_not_called()
 
 
 if __name__ == "__main__":

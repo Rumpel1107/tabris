@@ -1,0 +1,34 @@
+# What the method's delegated rounds need to know about Tabris, read by the method's `tools/delegate.py`. The rules a
+# person reads stay in CONTRIBUTING.md. `.env` and `data/` are ignored by git and so hidden from the builder: the
+# keys and every stored conversation stay outside the box.
+
+[box]
+# Ignored folders a builder sees read-only: none.
+visible = []
+# Ignored folders a builder writes: none. Python's, pytest's and Hypothesis's caches stay hidden, so what the box
+# writes there vanishes with it.
+writable = []
+# The virtual environment the tests run from, read-only (CONTRIBUTING.md, Dev setup).
+host = ["~/.venvs/tabris"]
+
+[[suite]]
+# In the box: the suite mocks every model and search, and needs no key and no network (CONTRIBUTING.md, Testing).
+name = "tests"
+folder = "."
+command = "~/.venvs/tabris/bin/python -m pytest tests -q -p no:cacheprovider --junitxml=junit-report.xml"
+report = "junit-report.xml"
+tests = "tests"
+test_files = ["tests/test_*.py"]
+box = true
+timeout = 900
+
+[audit]
+# What every test relies on, and every place pytest reads its settings from: a builder changing or adding one fails
+# the audit. So do the limits, the persona and this file, which no test reads and every turn or round does.
+protected = ["tests/conftest.py", "*conftest.py", "pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini",
+    "requirements.txt", ".github/*", "deploy/*", "tools/deploy.sh", "config.py", "prompts/*", "delegate.toml"]
+
+[audit.repetition]
+# jscpd's default (the method's references/delegated-build.md).
+min_tokens = 50
+paths = ["core/*.py", "channels/*.py", "tools/*.py", "config.py", "tests/*.py"]

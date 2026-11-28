@@ -6,6 +6,15 @@ grouped by what a reader would notice, each written in the change that earns it.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in `PLAN.md` and
 in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
+## [Unreleased]
+
+### Fixed
+- A message with an image no longer ends in "an error occurred" when the model asks for a search with an argument the search does not take: the extra argument is dropped and the search runs. A tool call that cannot run at all goes back to the model to be corrected (DEF-20).
+- A model that asks twice in a turn for a tool call that cannot run loses the tools for that turn and answers with what it has, saying what it could not look up, instead of the turn ending in "an error occurred" (DEF-20).
+- An internal sentence about a tool call that could not run no longer appears in a reply: it is removed before the reply is stored or sent (DEF-20).
+- When no model leaves anything to show, the reply is "I could not answer this time. Please try again." instead of "An error occurred", and the turn leaves nothing in the history (DEF-21).
+- When a model answers with nothing, Tabris moves on to the next model, which writes the answer from the searches already made, instead of showing the error message (DEF-21).
+
 ## [v0.2.2] — 2026-10-20
 
 ### Fixed

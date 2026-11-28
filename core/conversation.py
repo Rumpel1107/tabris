@@ -1,6 +1,8 @@
 import config
+import inspect
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -268,13 +270,71 @@ def _run_forget_fact(db_path, user_id, fact_id):
 # Tools whose result is written by whoever owns the page, not by this project.
 UNTRUSTED_TOOLS = frozenset({"web_search", "web_fetch"})
 
-def _execute_tool_call(tool_call, executors):
+CALL_REFUSED = "This call could not run: {reason}."
+CALL_REFUSED_PATTERN = re.compile(re.escape(CALL_REFUSED).replace(r"\{reason\}", r"[^.\r\n]*") + r"\s*", re.IGNORECASE)
+
+def remove_call_refusals(text: str) -> tuple[str, int]:
+    """Remove refused-call sentences and return the text and count."""
+    return CALL_REFUSED_PATTERN.subn("", text)
+
+JSON_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
+
+def _is_of_type(value, declared_type):
+    expected = JSON_TYPES.get(declared_type, declared_type if isinstance(declared_type, type) else None)
+    if expected is None:
+        return True
+    # in Python a boolean is an integer; in a tool's declaration it is not
+    return isinstance(value, expected) and (expected is bool or not isinstance(value, bool))
+
+def _checked_arguments(tool_call, executor, tools):
+    """The arguments a call may run with, or the reason it cannot run: a model writes them, so code checks them."""
+    args = tool_call.function.arguments
+    if not isinstance(args, dict):
+        try:
+            args = json.loads(args or "{}")
+        except (json.JSONDecodeError, TypeError):
+            args = None
+    if not isinstance(args, dict):
+        return None, "its arguments were not a JSON object"
     name = tool_call.function.name
-    args = json.loads(tool_call.function.arguments)
-    result = executors[name](**args)
+    declared = {
+        key: spec.get("type")
+        for tool in tools if tool["function"]["name"] == name
+        for key, spec in tool["function"].get("parameters", {}).get("properties", {}).items()
+    }
+    signature = inspect.signature(executor)
+    parameters = signature.parameters.values()
+    named = {p.name for p in parameters if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)}
+    # what the tool declares reaches only an executor that can take it, by name or through its **kwargs
+    takes_any = any(p.kind is p.VAR_KEYWORD for p in parameters)
+    kept = {key: value for key, value in args.items() if key in named or (takes_any and key in declared)}
+    if len(kept) < len(args):
+        # the count, never the names: what a model writes is not this project's text
+        logger.info(f"tools: {name} was sent {len(args) - len(kept)} argument(s) it does not take, dropped")
+    try:
+        signature.bind(**kept)
+    except TypeError:
+        return None, "a required argument is missing"
+    if not all(_is_of_type(value, declared.get(key) or (next((type(p.default) for p in parameters if p.name == key and p.default is not inspect.Parameter.empty and p.default is not None), None))) for key, value in kept.items()):
+        return None, "an argument is not of the type the tool declares"
+    return kept, None
+
+def _execute_tool_call(tool_call, executors, tools):
+    """Run one tool call, or tell the model why it could not run. Returns the tool message and whether it ran."""
+    name = tool_call.function.name
+    executor = executors.get(name)
+    if executor is None:
+        args, reason = None, "no tool has that name, use only the tools you were given"
+    else:
+        args, reason = _checked_arguments(tool_call, executor, tools)
+    if reason:
+        # a name no tool has is the model's own text, so the journal does not repeat it
+        logger.info(f"tools: a call to {name if executor else 'a tool that does not exist'} was refused, {reason}")
+        return {"role": "tool", "tool_call_id": tool_call.id, "content": CALL_REFUSED.format(reason=reason)}, False
+    result = executor(**args)
     if name in UNTRUSTED_TOOLS:
         result = fence_tool_output(result)
-    return {"role": "tool", "tool_call_id": tool_call.id, "content": result}
+    return {"role": "tool", "tool_call_id": tool_call.id, "content": result}, True
 
 LINK_CORRECTION = (
     "These addresses are in your answer and in none of the results you received. Do not present "
@@ -297,6 +357,12 @@ FRESHNESS_REWRITE = (
 )
 
 
+TOOLS_WITHDRAWN = (
+    "The tools cannot be used again in this turn. Answer now with what you already have. If the answer needed "
+    "something you could not look up, say so in one plain sentence and do not state it from memory."
+)
+
+
 FORCED_SEARCH = {"type": "function", "function": {"name": "web_search"}}
 
 
@@ -309,9 +375,8 @@ APPLIED_ACTIONS = {
 }
 
 
-def _withheld_notice(applied, language):
+def _withheld_notice(applied, notice, language):
     """The notice, followed by what the turn applied before it was withheld: the code ran it, so the code says it."""
-    notice = msg("fresh_value_withheld", language)
     if not applied:
         return notice
     actions = ", ".join(msg(APPLIED_ACTIONS[name], language) for name in dict.fromkeys(applied))
@@ -323,6 +388,7 @@ class TurnResult:
     """What the turn answered and what it ran to get there: the one place that dispatches tools is the one that says so."""
     reply: str | None
     tools_ran: list = field(default_factory=list)
+    applied: list = field(default_factory=list)
 
 
 def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, force_search=False, language="en", correct_when_unsearched=True):
@@ -353,11 +419,19 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
     fresh_stage = 0
     rewrite_source = None
     counted_empty = False
+    refused_calls = 0
+    tools_withdrawn = False
     for round_number in range(config.MAX_TOOL_ROUNDS):
         # item 35j: the first round can only compose the query; whether it searches is not the model's call
         tool_choice = FORCED_SEARCH if force_search and round_number == 0 else None
-        response = providers.chat(role, messages, tools=tools, tool_choice=tool_choice)
-        if not response.tool_calls:
+        try:
+            response = providers.chat(role, messages, tools=None if tools_withdrawn else tools, tool_choice=tool_choice)
+        except providers.EmptyReply as error:
+            error.applied = applied
+            raise
+        if not response.tool_calls or tools_withdrawn:
+            if tools_withdrawn and response.tool_calls and not response.content:
+                raise RuntimeError(f"role {role} kept asking for tools after {config.MAX_TOOL_ROUNDS} rounds")
             # a correction on the last round would leave the loop with no answer at all, and the
             # user would read a tool-round failure instead of the reply the net can still clean
             last_round = round_number == config.MAX_TOOL_ROUNDS - 1
@@ -365,11 +439,20 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
             # write the answer without the value; only a model that refuses both has its reply withheld.
             # A search that ran and brought nothing is the model's to state, and the journal counts it.
             answer = response.content or ""
-            if force_search and not correct_when_unsearched and not searches and not read_a_page:
+            if tools_withdrawn and not correct_when_unsearched and force_search and not searches and not read_a_page:
+                logger.info("freshness: forced search missing, answered without tools")
+            if force_search and not tools_withdrawn and not correct_when_unsearched and not searches and not read_a_page:
                 # DEF-14: the correction asserts a changing value was asked for, and on a turn the
                 # classifier could not classify that may be false — so it is counted, not corrected
                 logger.info("freshness: unclassified and unsearched, left as the model wrote it")
             if force_search and correct_when_unsearched and not searches and not read_a_page:
+                if tools_withdrawn and fresh_stage == 0 and not last_round:
+                    fresh_stage = 2
+                    rewrite_source = answer
+                    logger.info("freshness: forced search missing, answer without the value requested")
+                    messages.append({"role": "assistant", "content": answer})
+                    messages.append({"role": "system", "content": FRESHNESS_REWRITE})
+                    continue
                 if fresh_stage == 0 and not last_round:
                     fresh_stage = 1
                     logger.info("freshness: forced search missing, corrected")
@@ -386,17 +469,17 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
                 # an answer that came back word for word was not rewritten: only then is it withheld
                 if fresh_stage != 2 or answer == rewrite_source:
                     logger.info("freshness: forced search missing, withheld")
-                    return TurnResult(_withheld_notice(applied, language), tools_ran)
+                    return TurnResult(_withheld_notice(applied, msg("fresh_value_withheld", language), language), tools_ran, applied)
             if force_search and not counted_empty and not read_a_page and searches and not any(searches):
                 counted_empty = True
                 logger.info("freshness: required search brought nothing")
             if seen_urls is None:
-                return TurnResult(response.content, tools_ran)
+                return TurnResult(response.content, tools_ran, applied)
             # sources are what the turn received: the model's own drafts never authorize themselves
             allowed = seen_urls | _urls_in(m for m in messages if m.get("role") == "tool")
             unjustified = untraceable_urls(response.content or "", allowed)
-            if not unjustified or corrections >= config.MAX_LINK_CORRECTIONS or last_round:
-                return TurnResult(response.content, tools_ran)
+            if not unjustified or tools_withdrawn or corrections >= config.MAX_LINK_CORRECTIONS or last_round:
+                return TurnResult(response.content, tools_ran, applied)
             corrections += 1
             # the count and the host, never the text: the log carries no conversation
             logger.info(
@@ -414,13 +497,24 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
             "content": response.content,
             "tool_calls": response.tool_calls,
         })
+        ran_now = []
         for tool_call in response.tool_calls:
-            messages.append(_execute_tool_call(tool_call, executors))
+            message, ran = _execute_tool_call(tool_call, executors, tools)
+            messages.append(message)
+            if not ran:
+                refused_calls += 1
+                continue
             tools_ran.append(tool_call.function.name)
+            ran_now.append(tool_call.function.name)
             if tool_call.function.name in APPLIED_ACTIONS:
                 applied.append(tool_call.function.name)
         # The only trace a tool ran: tool messages stay inside the turn and are never persisted.
-        logger.info(f"tools: role {role} ran {', '.join(call.function.name for call in response.tool_calls)}")
+        if ran_now:
+            logger.info(f"tools: role {role} ran {', '.join(ran_now)}")
+        if refused_calls >= 2 and not tools_withdrawn:
+            tools_withdrawn = True
+            messages.append({"role": "system", "content": TOOLS_WITHDRAWN})
+            logger.info(f"tools: withdrawn from role {role} after {refused_calls} refused calls")
     raise RuntimeError(f"role {role} kept asking for tools after {config.MAX_TOOL_ROUNDS} rounds")
 
 def _urls_in(messages):
@@ -525,14 +619,23 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
             correct_when_unsearched=verdict == "fresh",
             language=session.language,
         )
+        reply = strip_time_stamp(result.reply or "")
+        reply, refusals = remove_call_refusals(reply)
+        reply = reply.strip()
+        if refusals:
+            logger.info(f"tools: {refusals} refusal sentence(s) removed from the reply")
+        # tool results are sources; the model's own lines are not
+        seen_urls |= _urls_in(m for m in call_messages if m.get("role") == "tool")
+        reply = _keep_only_traceable_links(reply, seen_urls, session.language)
+        reply = _place_facts_block(reply, result.tools_ran, db_path, session.user_id, session.language, facts)
+        if not reply.strip():
+            error = providers.EmptyReply("reply contained no text after removing refusals")
+            error.applied = result.applied
+            raise error
     except Exception:
         session.conversation_history.pop()
+        session.images = {}
         raise
-    reply = strip_time_stamp(result.reply)
-    # run_with_tools appended each tool result to call_messages: those are sources, the model's own lines are not
-    seen_urls |= _urls_in(m for m in call_messages if m.get("role") == "tool")
-    reply = _keep_only_traceable_links(reply, seen_urls, session.language)
-    reply = _place_facts_block(reply, result.tools_ran, db_path, session.user_id, session.language, facts)
     session.conversation_history.append({"role": "assistant", "content": reply})
     session.last_turn_message_ids = [
         save_message(db_path, session.user_id, "user", user_input, attachment="image" if images else None),
@@ -605,6 +708,9 @@ def safe_handle_turn(session, user_input, role, db_path, persona=None, images=()
     session.rate_tokens -= 1
     try:
         return handle_turn(session, user_input, role, db_path, persona, images=images)
+    except providers.EmptyReply as error:
+        logger.warning(f"handle_turn left nothing to show for user {session.user_id}")
+        return _withheld_notice(error.applied, msg("no_answer", session.language, agent=config.AGENT_NAME), session.language)
     except Exception:
         logger.exception(f"handle_turn failed for user {session.user_id}")
         return msg("model_error", session.language, agent=config.AGENT_NAME)

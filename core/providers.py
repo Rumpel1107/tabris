@@ -7,11 +7,16 @@ from core.deadline import DeadlineTransport
 
 
 logger = logging.getLogger(__name__)
+ROLES = config.AGENT_ROLES
 
 @dataclass
 class ChatResponse:
     content: str | None
     tool_calls: list | None = None
+
+class EmptyReply(Exception):
+    """A provider answered with nothing to show and nothing to run."""
+    applied = ()
 
 PROVIDER_CONFIG = {
     "deepseek": {
@@ -56,13 +61,18 @@ def _call_provider(provider, model, messages, tools=None, temperature=None, time
     client = _get_client(provider)
     response = client.chat.completions.create(model=model, messages=messages, tools=tools, **sampling)
     message = response.choices[0].message
+    if not message.tool_calls and not (message.content or "").strip():
+        # no text and no tool asked for is no answer: raised, so the chain goes on to the next link
+        reason = getattr(response.choices[0], "finish_reason", None)
+        raise EmptyReply(f"{model} answered with no text and no tool call, finish reason {reason}")
     return ChatResponse(content=message.content, tool_calls=message.tool_calls)
 
 def chat(role, messages, tools=None, tool_choice=None):
-    attempts = config.AGENT_ROLES[role]["providers"]
-    temperature = config.AGENT_ROLES[role].get("temperature")
-    timeout = config.AGENT_ROLES[role].get("timeout")
+    attempts = ROLES[role]["providers"]
+    temperature = ROLES[role].get("temperature")
+    timeout = ROLES[role].get("timeout")
     last_error = None
+    only_empty_replies = bool(attempts)
     for attempt in attempts:
         provider = attempt["provider"]
         model = attempt["model"]
@@ -72,5 +82,9 @@ def chat(role, messages, tools=None, tool_choice=None):
             )
         except Exception as e:
             last_error = e
+            only_empty_replies = only_empty_replies and isinstance(e, EmptyReply)
             logger.warning(f"{provider} failed ({e}); trying next fallback...")
-    raise RuntimeError(f"All providers failed for role '{role}'. Last error: {last_error}")
+    error = f"All providers failed for role '{role}'. Last error: {last_error}"
+    if only_empty_replies:
+        raise EmptyReply(error)
+    raise RuntimeError(error)

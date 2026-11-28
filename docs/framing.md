@@ -1,46 +1,42 @@
 # Framing — Tabris
 
-> **What goes in this document:** what Tabris is, who it is for, and what it deliberately is not.
+> **What goes in this file:** what Tabris is and is not, for whom, and why it is worth building — today and as a destination.
+> **What stays out:** how it is built (`CONTRIBUTING.md`); what is pending, the definition of functional and its exit test (`docs/roadmap.md`); what was decided after it (`docs/decisions.md`); the principles it does not negotiate (`memory/constitution.md`).
 >
-> Not here: what is pending (`docs/roadmap.md`), why something was decided (`docs/decisions.md`), what happened (`docs/log.md`), the principles this project does not negotiate (`memory/constitution.md`), how it is built (`CONTRIBUTING.md`). Who this is built for, the constraints every project inherits, and the gate a repository passes before going public are not Tabris's to hold — they live in the workspace `PLAN.md`, one level above this repository.
->
-> Owner: Rumpel · Last updated: 2026-09-24
->
-> This was `PLAN.md` until 2026-11-12, moved here whole: it predates the framing template, and its phases and risks are shared out when development resumes (`docs/roadmap.md`, *Where the project stands*).
+> Owner: Rumpel · Last updated: 2026-11-27 · Shared out of the former `PLAN.md` in an interview with the owner on 2026-11-17 and 2026-11-27.
 
----
+## Research
 
-## 1. What Tabris is
+- Tabris predates the method, so no Phase 1 research was done before it was built; it has been in production since its move to the VPS — `docs/log.md`.
+- Before a pending item is built, the solution other open-source assistants already have is looked for and copied — `docs/decisions.md`, D18.
 
-A personal, always-on AI assistant (JARVIS-style) for Rumpel's **day-to-day** (plus a small number of beta-testers). **Not** primarily a tool to build the liquidador — Claude/Gemini are more robust for heavy development and remain the tools for that. Tabris's differential is **not raw reasoning** but: persistent personal memory, being **his** (owned, multi-user, replicable), always available on his phone, and the input modalities he actually uses (text, voice, images, links). The liquidador-building phase is Tabris's **dogfooding ground**: it runs in daily use there and gathers feedback (Rumpel's own + beta-testers') to be refined from in the next round.
-Long-term: serve Rumpel plus a small number of additional users, leveraging data captured by the pipeline apps (habits, expenses, etc.). Designed to be **replicable**: anyone should be able to clone the repo, add their own API keys, and run their own Tabris.
+## Problem
 
----
+Tabris is used less than it was, because its answers cannot be trusted: its memory fails, its transcription of voice notes is often wrong, and recent photos were not analysed (owner, 2026-11-27). Today it is a chat with a memory, not yet the assistant it was designed as.
 
-## 2. Phases
+## What Tabris is
 
-What is pending, item by item, is `docs/roadmap.md`. This table is the outcome each phase is for, at a glance.
+**Today:** a personal assistant, always available. What sets it apart is a persistent personal memory; that it is multichannel — a person talks to it through whichever channel they use and is not tied to one tool; that it is multimodal — text, voice, images, links; and that it identifies the person's patterns. Discord is its channel because it was the simplest way to start, never its goal.
 
-> **MVP definition (functional for daily use):** persistent memory + internet + Discord + audio input + image input + always-on deploy. Met except for the two open slices of image input and the always-on items still in `docs/roadmap.md`.
+**Destination:**
+1. **Reached from inside the portfolio's products** — a person using one of them talks to Tabris there. Its answers rest on what the products hold of that person, for a complete picture; with no product, on what its conversations hold. Needs the central account (workspace `PLAN.md`, P6).
+2. **The owner's channel for managing his development projects**, a harness of the kind of Claude Code or Codex. Last in priority.
 
-| Phase | Outcome | Status |
-|---|---|---|
-| 0 — Environment & first prototype | A local CLI assistant on Ollama, with a persistent-memory loop | ✅ |
-| 1 — Stabilize & complete base system | Early bugs fixed; conversation history bounded for the first time | ✅ |
-| 2 — API migration | Zero local-model dependency; provider fallback (D1, D2) | ✅ |
-| 3 — Memory v1 + Internet + Discord | SQLite memory, web search, Discord as the first real channel | 🔶 — pending items in `docs/roadmap.md` |
-| 4 — Always-on | Deploy as a system service; Tabris speaks first | 🔶 — pending items in `docs/roadmap.md`, one order for both phases since D18 |
-| 5 — Portfolio (Tabris's part) | Public repo, README, a git history clean of personal data | ✅ — further presentation is the workspace `PLAN.md`'s "Portfolio site" |
+## Who it is for
 
-> Freeze exit criterion (Phase 4): Rumpel talks to Tabris from his phone with his PC off, and Tabris reaches him at an agreed hour without being asked.
+In this order: the owner's own instance; the people who use the portfolio's products, who reach Tabris through them — access is limited today because the products' is; and anyone who clones the repository and runs their own, a property kept but not actively maintained, since the integrations with the products exist only in the owner's instance.
 
----
+## Evidence it matters
 
-## 3. Known Risks
+The owner and invited testers use it daily, and its use fell when its answers stopped being reliable (owner, 2026-11-27). The pains found in use set the roadmap's order (D18).
 
-| Risk | Mitigation |
-|---|---|
-| DeepSeek outages (~97% uptime) | Provider fallback (D2) is mandatory in `core/providers.py` |
-| API price changes | Role→provider map makes switching a one-line change; re-check prices quarterly |
-| Leaked secrets | `.env` pattern + history check before going public + key rotation if in doubt. (Verified 2026-06-24: `.env` never in git history — clean.) |
-| Prompt injection in memory distillation | Raw conversation text is embedded in the distillation prompt; a user could type `HAS_NEW_FACTS: yes` / `FACTS:` lines to spoof the parser format. The human `si/no` gate was removed by auto-apply (2026-07-23) → this risk is now **live**; mitigation is the item-34 delimiting bullet (fence user turns in the 4 LLM-facing prompts), now higher priority. (Code review 2026-06-24.) |
+## Out of scope
+
+- **Acting on its own without confirmation:** everything it writes outside its own memory is asked first.
+- **Sharing anything between users:** each person's memory is theirs alone, in the same instance.
+- **Replacing the products' screens:** it can be a way in — writing a record into a product's database — and a way out — an analysis or a summary of what a product holds — but the record lives in the product, and the product's screen stays the main way to use it.
+- **Parity with Claude, ChatGPT or Gemini, for now:** its value is answers based on what it knows of the person.
+
+## Decision
+
+Build, in the waiting time of the portfolio's active projects (workspace `PLAN.md`, P16), until its value becomes a priority in the products.
