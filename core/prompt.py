@@ -7,8 +7,19 @@ from core.strings import MONTHS, msg, WEEKDAYS
 
 # The model writes this where the list of facts belongs; the code puts the list there (item 35h).
 FACTS_MARKER = "{{FACTS}}"
+HISTORY_CUT_MARK = "\n[… the rest of this message was cut]"
 # One pattern decides everywhere: the presence check, the substitution and the strip
 _FACTS_MARKER_PATTERN = re.compile(r"\{\{\s*facts\s*\}\}", re.IGNORECASE)
+_CUT_MARK_PATTERN = re.compile(
+    r"^\s*\[\s*(?:…|\.\.\.)?\s*the\s+rest\s+of\s+this\s+message\s+was\s+cut\s*\]\s*"
+    r"|\s*\[\s*(?:…|\.\.\.)?\s*the\s+rest\s+of\s+this\s+message\s+was\s+cut\s*\]",
+    re.IGNORECASE,
+)
+
+
+def strip_cut_marks(text: str) -> tuple[str, int]:
+    """Remove history cut marks and return the text and count."""
+    return _CUT_MARK_PATTERN.subn("", text or "")
 
 
 def load_persona(path=config.PERSONA_PATH):

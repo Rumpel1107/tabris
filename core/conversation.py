@@ -15,7 +15,7 @@ from core import freshness, memory_manager, providers
 from core.account import deletion_deadline
 from core.db import create_link_code, deactivate_message, get_facts, get_instructions, get_last_message_time, get_user, get_user_channels, save_fact, save_message, update_user_profile
 from core.onboarding import resolve_location
-from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, render_memory, stamp_time, strip_facts_markers, strip_time_stamp, substitute_facts_block
+from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
 from core.search import FailedFetch, TextBudget, web_fetch, web_search
 from core.strings import MESSAGES, msg
 from core.text import drop_unverifiable_links, find_urls, hosts_of, untraceable_urls
@@ -24,14 +24,40 @@ logger = logging.getLogger(__name__)
 
 
 def build_messages(conversation_history):
+    return [sent for _, sent in _history_window(conversation_history)]
+
+def _history_window(conversation_history) -> list[tuple[dict, dict]]:
+    """Return each kept history message with its whole and sent forms."""
+    if not conversation_history:
+        return []
+    latest_assistant = next(
+        (i for i in range(len(conversation_history) - 1, -1, -1)
+         if conversation_history[i].get("role") == "assistant"),
+        None,
+    )
     kept, budget = [], config.HISTORY_MAX_CHARS
-    for message in reversed(conversation_history[1:][-config.MAX_HISTORY * 2:]):
-        budget -= len(message.get("content") or "")
+    window = conversation_history[1:][-config.MAX_HISTORY * 2:]
+    for offset, message in enumerate(reversed(window)):
+        position = len(conversation_history) - offset - 1
+        sent = message if position == latest_assistant else _cut_for_window(message)
+        budget -= len(sent.get("content") or "")
         if budget < 0 and kept:
             break
-        kept.append(message)
+        kept.append((message, sent))
     kept.reverse()
-    return conversation_history[:1] + kept
+    return [(conversation_history[0], conversation_history[0]), *kept]
+
+def _cut_for_window(message: dict) -> dict:
+    """Return a message copy capped to its share of the history window when needed."""
+    content = message.get("content")
+    limit = config.HISTORY_MESSAGE_MAX_CHARS
+    if isinstance(content, str) and len(content) > limit:
+        if limit > len(HISTORY_CUT_MARK):
+            content = content[:limit - len(HISTORY_CUT_MARK)] + HISTORY_CUT_MARK
+        else:
+            content = content[:max(limit, 0)]
+        return {**message, "content": content}
+    return message
 
 def _routable_roles():
     """Roles a user message can be classified into: not the router itself, not internal work."""
@@ -430,8 +456,12 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
     refused_calls = 0
     tools_withdrawn = False
     for round_number in range(config.MAX_TOOL_ROUNDS):
+        if round_number == config.MAX_TOOL_ROUNDS - 1 and not tools_withdrawn:
+            tools_withdrawn = True
+            messages.append({"role": "system", "content": TOOLS_WITHDRAWN})
+            logger.info(f"tools: withdrawn from role {role} on the last round")
         # item 35j: the first round can only compose the query; whether it searches is not the model's call
-        tool_choice = FORCED_SEARCH if force_search and round_number == 0 else None
+        tool_choice = FORCED_SEARCH if force_search and round_number == 0 and not tools_withdrawn else None
         try:
             response = providers.chat(role, messages, tools=None if tools_withdrawn else tools, tool_choice=tool_choice)
         except providers.EmptyReply as error:
@@ -516,6 +546,10 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
             tools_withdrawn = True
             messages.append({"role": "system", "content": TOOLS_WITHDRAWN})
             logger.info(f"tools: withdrawn from role {role} after {refused_calls} refused calls")
+        if len(searches) >= config.MAX_TURN_SEARCHES and not tools_withdrawn:
+            tools_withdrawn = True
+            messages.append({"role": "system", "content": TOOLS_WITHDRAWN})
+            logger.info(f"tools: withdrawn from role {role} after {len(searches)} searches")
     raise RuntimeError(f"role {role} kept asking for tools after {config.MAX_TOOL_ROUNDS} rounds")
 
 def _urls_in(messages):
@@ -597,9 +631,10 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
     # The history stays text: the images travel beside it and meet it only when the call is built.
     position = len(session.conversation_history) - 1
     session.images = {position: list(images)} if images else {}
-    call_messages = _attach_images(build_messages(session.conversation_history), session.images.get(position, []))
+    history_window = _history_window(session.conversation_history)
+    call_messages = _attach_images([sent for _, sent in history_window], session.images.get(position, []))
     # what the turn already had in front of it; what the model itself writes below is never a source
-    seen_urls = _urls_in(call_messages)
+    seen_urls = _urls_in(whole for whole, _ in history_window)
     # item 35j: only the user's own words reach the classifier, and anything short of `stable` searches
     verdict = freshness.classify(user_input)
     logger.info(f"freshness: {verdict}")
@@ -620,11 +655,14 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
             correct_when_unsearched=verdict == "fresh",
             language=session.language,
         )
-        reply = strip_time_stamp(result.reply or "")
+        reply, cut_marks = strip_cut_marks(result.reply or "")
+        reply = strip_time_stamp(reply)
         reply, refusals = remove_call_refusals(reply)
         reply = reply.strip()
         if refusals:
             logger.info(f"tools: {refusals} refusal sentence(s) removed from the reply")
+        if cut_marks:
+            logger.info(f"history: {cut_marks} cut mark(s) removed from the reply")
         # tool results are sources; the model's own lines are not
         seen_urls |= _urls_in(m for m in call_messages if m.get("role") == "tool")
         reply = _keep_only_traceable_links(reply, seen_urls, session.language)

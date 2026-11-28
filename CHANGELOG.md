@@ -6,6 +6,17 @@ grouped by what a reader would notice, each written in the change that earns it.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in `PLAN.md` and
 in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
+## [Unreleased]
+
+## [v0.2.4] — 2026-11-28
+
+### Changed
+- A long message no longer pushes the rest of the recent conversation out of what Tabris keeps in view: an older message is sent to the model as its first 10,000 characters, marked as cut, while Tabris's latest reply is sent whole. What is stored is never cut.
+
+### Fixed
+- A turn that keeps searching now answers after four searches with what it found, and says in one sentence what it could not find (DEF-22). A turn that keeps reading pages, or calling any other tool, also gets an answer on its last round instead of "an error occurred".
+- The mark that tells the model an older message was cut never appears in a reply: it is removed before the reply is stored or sent. A link that sat in the cut part of an older message still counts as one the conversation already had.
+
 ## [v0.2.3] — 2026-11-28
 
 ### Fixed

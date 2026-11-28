@@ -86,8 +86,10 @@ MESSAGE_RETENTION_DAYS = 30   # days a message is kept before the daily run eras
 # --- Conversation Configuration ---
 MAX_HISTORY = 30    # number of recent exchanges (user+assistant) sent to the model
 HISTORY_MAX_CHARS = 40000   # combined size of that whole window, not of one message: whichever bound runs out first wins, so one bulky turn cannot crowd out the rest of the call
+HISTORY_MESSAGE_MAX_CHARS = 10000   # one older message's share of that window when sent to the model; the latest reply is sent whole and what is stored is never cut (35u)
 PROVIDER_TIMEOUT = 15   # seconds to wait for a provider before giving up and trying the next fallback
 MAX_TOOL_ROUNDS = 10       # safety net: give up if a turn keeps asking for tools instead of answering
+MAX_TURN_SEARCHES = 4      # web searches a turn runs before the tools are withdrawn and the model answers with what it has (DEF-22)
 MAX_LINK_CORRECTIONS = 2   # times an answer goes back to the model to justify or replace an address, before the net downstream cuts it
 MESSAGE_MAX_CHARS = 4000   # reject incoming user messages longer than this (channel-agnostic guard)
 MESSAGE_RATE_MAX = 10       # token-bucket capacity: max messages a user can burst

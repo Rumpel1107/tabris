@@ -46,18 +46,18 @@ class TestRunWithTools(unittest.TestCase):
         self.assertEqual(second_call_messages[-1]["tool_call_id"], "call_1")
 
 
-@patch("core.conversation.web_search")
+@patch("core.conversation.web_fetch")
 @patch("core.conversation.providers.chat")
-def test_run_with_tools_gives_up_when_a_turn_never_settles(mock_chat, mock_search):
+def test_run_with_tools_gives_up_when_a_turn_never_settles(mock_chat, mock_fetch):
     tool_call = SimpleNamespace(
         id="call_loop",
-        function=SimpleNamespace(name="web_search", arguments='{"query": "trm"}'),
+        function=SimpleNamespace(name="web_fetch", arguments='{"url": "https://example.com"}'),
     )
     mock_chat.return_value = providers.ChatResponse(content=None, tool_calls=[tool_call])
-    mock_search.return_value = "resultados"
+    mock_fetch.return_value = "página"
 
     with pytest.raises(RuntimeError):
-        run_with_tools("general", [{"role": "user", "content": "hola"}], tools=[WEB_SEARCH_TOOL])
+        run_with_tools("general", [{"role": "user", "content": "hola"}], tools=[WEB_FETCH_TOOL])
 
     assert mock_chat.call_count == config.MAX_TOOL_ROUNDS
 
