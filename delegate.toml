@@ -27,6 +27,33 @@ timeout = 900
 # the audit. So do the limits, the persona and this file, which no test reads and every turn or round does.
 protected = ["tests/conftest.py", "*conftest.py", "pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini",
     "requirements.txt", ".github/*", "deploy/*", "tools/deploy.sh", "config.py", "prompts/*", "delegate.toml"]
+# Systemd units hold settings, not statements.
+no_statements = ["deploy/*.service", "deploy/*.timer"]
+
+[[rule]]
+# A `;` after an assignment or a call, outside a string or a comment, with a statement after it. Anchored on code so
+# the prose of the model prompts, which uses `;` as punctuation, is not read as two statements.
+guards = "joined-statements"
+source = "method, references/delegated-build.md: one statement per line, so a share of lines is not met by packing them"
+pattern = '^\s*[\w.\[\]]+\s*(=|\(|\+=|-=)[^#"\x27]*;\s*[^\s#]'
+message = "statements joined with ;"
+paths = ["*.py"]
+
+[[rule]]
+# Nisaba's guard for a shell script, where `; then`, `; do` and `;;` join nothing.
+guards = "joined-statements"
+source = "method, references/delegated-build.md: one statement per line, so a share of lines is not met by packing them"
+pattern = '^[^#"\x27]*;(?!;|\s*(?:then|do)\b)\s*[^\s#;]'
+message = "statements joined with ;"
+paths = ["*.sh"]
+
+[[rule]]
+# Nisaba's guard for SQL: a `;` outside a quote or a comment, with a statement after it.
+guards = "joined-statements"
+source = "method, references/delegated-build.md: one statement per line, so a share of lines is not met by packing them"
+pattern = '^[^\x27-]*;\s*[^\s-]'
+message = "statements joined with ;"
+paths = ["*.sql"]
 
 [audit.repetition]
 # jscpd's default (the method's references/delegated-build.md).

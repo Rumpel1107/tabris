@@ -9,3 +9,4 @@ __pycache__/
 *_client_id
 .env
 *.local.md
+work/

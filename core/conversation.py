@@ -304,6 +304,11 @@ def _checked_arguments(tool_call, executor, tools):
     }
     signature = inspect.signature(executor)
     parameters = signature.parameters.values()
+    default_types = {
+        parameter.name: type(parameter.default)
+        for parameter in parameters
+        if parameter.default is not inspect.Parameter.empty and parameter.default is not None
+    }
     named = {p.name for p in parameters if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)}
     # what the tool declares reaches only an executor that can take it, by name or through its **kwargs
     takes_any = any(p.kind is p.VAR_KEYWORD for p in parameters)
@@ -315,7 +320,10 @@ def _checked_arguments(tool_call, executor, tools):
         signature.bind(**kept)
     except TypeError:
         return None, "a required argument is missing"
-    if not all(_is_of_type(value, declared.get(key) or (next((type(p.default) for p in parameters if p.name == key and p.default is not inspect.Parameter.empty and p.default is not None), None))) for key, value in kept.items()):
+    if not all(
+        _is_of_type(value, declared.get(key) or default_types.get(key))
+        for key, value in kept.items()
+    ):
         return None, "an argument is not of the type the tool declares"
     return kept, None
 
@@ -446,7 +454,7 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
                 # classifier could not classify that may be false — so it is counted, not corrected
                 logger.info("freshness: unclassified and unsearched, left as the model wrote it")
             if force_search and correct_when_unsearched and not searches and not read_a_page:
-                if tools_withdrawn and fresh_stage == 0 and not last_round:
+                if not last_round and (fresh_stage == 1 or (fresh_stage == 0 and tools_withdrawn)):
                     fresh_stage = 2
                     rewrite_source = answer
                     logger.info("freshness: forced search missing, answer without the value requested")
@@ -458,13 +466,6 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
                     logger.info("freshness: forced search missing, corrected")
                     messages.append({"role": "assistant", "content": answer})
                     messages.append({"role": "system", "content": FRESHNESS_CORRECTION})
-                    continue
-                if fresh_stage == 1 and not last_round:
-                    fresh_stage = 2
-                    rewrite_source = answer
-                    logger.info("freshness: forced search missing, answer without the value requested")
-                    messages.append({"role": "assistant", "content": answer})
-                    messages.append({"role": "system", "content": FRESHNESS_REWRITE})
                     continue
                 # an answer that came back word for word was not rewritten: only then is it withheld
                 if fresh_stage != 2 or answer == rewrite_source:
@@ -629,7 +630,7 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
         reply = _keep_only_traceable_links(reply, seen_urls, session.language)
         reply = _place_facts_block(reply, result.tools_ran, db_path, session.user_id, session.language, facts)
         if not reply.strip():
-            error = providers.EmptyReply("reply contained no text after removing refusals")
+            error = providers.EmptyReply("reply contained no text once cleaned")
             error.applied = result.applied
             raise error
     except Exception:
