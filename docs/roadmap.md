@@ -12,7 +12,7 @@ Tabris stays in production, in daily use, and advances only in the waiting time 
 
 **Functional** is stage 3 built whole, and its exit test is live: Tabris writes to the owner at an agreed hour without being asked, and each of its functions holds two weeks of use without his going to another assistant for it. Being reachable with his computer off holds since the move to the VPS. Reaching it does not freeze Tabris: the owner decides then whether it goes on (D21).
 
-**First, before any stage:** the fixes of DEF-20 and DEF-21 — a turn with an image ending in the error — are in service since `v0.2.3`; the fix of DEF-22 and item 35u, built and reviewed, are not yet committed or deployed. What they still owe is in `docs/log.md`, 2026-11-28. Their close closes item 38b.
+**First, before any stage:** the fixes of DEF-20 and DEF-21 — a turn with an image ending in the error — are in service since `v0.2.3`, those of DEF-22 and item 35u since `v0.2.4`; the fix of DEF-23, photos reduced instead of refused, is built and not yet deployed. What they still owe is in `docs/log.md`, 2026-11-29. Their close closes item 38b.
 
 ## Stage 1 — Answers that can be trusted
 

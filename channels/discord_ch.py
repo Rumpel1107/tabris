@@ -6,6 +6,7 @@ import logging
 
 from core.conversation import choose_role, safe_handle_turn, undo_last_turn
 from core.db import find_user_by_key, get_messages, init_db
+from core.images import ImageRefused, log_refusal, prepare_image
 from core.onboarding import advance_onboarding
 from core.prompt import history_entry, load_persona
 from core.session import get_or_create_session
@@ -47,23 +48,32 @@ async def on_message(message):
     audio = None
     if voice is not None and (voice.duration or 0) <= config.AUDIO_MAX_SECONDS:
         audio = await voice.read()
-    images, images_seen = [], 0
+    images, images_seen, refusal = [], 0, None
     if voice is None:
         pictures = [a for a in message.attachments if (a.content_type or "").startswith("image/")]
         images_seen = len(pictures)
-        if any(picture.size > config.IMAGE_MAX_BYTES for picture in pictures):
-            images = None   # the size the platform reports is enough to refuse: nothing is downloaded
+        oversized = next((picture for picture in pictures if picture.size > config.IMAGE_DOWNLOAD_MAX_BYTES), None)
+        if oversized is not None:
+            log_refusal("too_large", oversized.size, oversized.content_type)
+            refusal = "image_too_large"
         else:
             for picture in pictures[:config.IMAGE_MAX_COUNT]:
-                encoded = base64.b64encode(await picture.read()).decode()
-                images.append(f"data:{picture.content_type};base64,{encoded}")
+                try:
+                    data, content_type = await asyncio.to_thread(
+                        prepare_image, await picture.read(), picture.content_type
+                    )
+                except ImageRefused as refused:
+                    refusal = refused.message_key
+                    images = []
+                    break
+                images.append(f"data:{content_type};base64,{base64.b64encode(data).decode()}")
     async with message.channel.typing():  # a turn with a web search takes long enough that silence reads as being ignored
         if voice is not None:
             reply = await _run_locked(key, handle_voice, db_path, sessions, key, audio, voice.filename, voice.duration, persona)
         else:
             reply = await _run_locked(
                 key, handle_message, db_path, sessions, key, message.content, persona,
-                images=images, images_seen=images_seen,
+                images=images, images_seen=images_seen, refusal=refusal,
             )
     session = sessions[("discord", key)]
     if not await send_reply(message.channel, reply, session):
@@ -109,8 +119,8 @@ def handle_voice(db_path, sessions, key, audio, filename, duration, persona):
     return msg("audio_transcript", session.language, text=text) + "\n\n" + reply
 
 
-def handle_message(db_path, sessions, key, user_input, persona, images=(), images_seen=0):
-    """Answer a typed message; `images` is None when one was refused for being too large."""
+def handle_message(db_path, sessions, key, user_input, persona, images=(), images_seen=0, refusal=None):
+    """Answer a typed message; `refusal` is the message key of an image that was refused."""
     user = find_user_by_key(db_path, "discord", key)
     session = get_or_create_session(
         sessions,
@@ -120,8 +130,8 @@ def handle_message(db_path, sessions, key, user_input, persona, images=(), image
         user["language"] if user else "en",
     )
 
-    if images is None:
-        return msg("image_too_large", session.language, megabytes=config.IMAGE_MAX_BYTES // (1024 * 1024))
+    if refusal is not None:
+        return msg(refusal, session.language, megabytes=config.IMAGE_DOWNLOAD_MAX_BYTES // (1024 * 1024))
 
     if session.user_id is None:
         return advance_onboarding(session, user_input, db_path)

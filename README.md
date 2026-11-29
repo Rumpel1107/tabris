@@ -110,7 +110,7 @@ Four units live in `deploy/`, installed into the system and enabled:
 |---|---|
 | `tabris.service` | the Discord channel, restarted on failure and started with the machine |
 | `tabris-purge.timer` | daily: erases accounts past their grace window, and conversation past the retention window |
-| `tabris-backup.timer` | a dated copy of the database into `/var/backups/tabris`, keeping the last seven |
+| `tabris-backup.timer` | a dated copy of the database into `/var/backups/tabris`, keeping the last seven, then mirrored into `/srv/backups/tabris`, owned by the account a machine off the host pulls them with |
 | `tabris-probe.timer` | every five minutes, records whether the outside was reachable |
 
 The erasure runs an hour before the backup, so the day's copy is taken without what was just erased.

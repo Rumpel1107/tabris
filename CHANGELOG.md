@@ -8,6 +8,12 @@ in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent deta
 
 ## [Unreleased]
 
+### Changed
+- The daily backup also mirrors its copies into `/srv/backups/tabris`, owner-only to the account that pulls them off the host; the unit is reinstalled by hand once, since `deploy.sh` does not install units.
+
+### Fixed
+- A photo above 5 MB sent on Discord is reduced instead of refused, up to Discord's 10 MB; a file that is not a readable image gets its own reply; each refusal is logged with its reason, size and declared type.
+
 ## [v0.2.4] — 2026-11-28
 
 ### Changed

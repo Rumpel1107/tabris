@@ -1,5 +1,8 @@
 import asyncio
+import base64
 import config
+import io
+import logging
 import os
 import pytest
 import sys
@@ -9,6 +12,7 @@ import tempfile
 import threading
 from types import SimpleNamespace
 
+from PIL import Image
 from channels import discord_ch
 from core.db import create_user, find_user_by_key, get_messages, init_db, register_user_channel, save_message
 from core.providers import ChatResponse
@@ -263,16 +267,23 @@ def test_a_failed_piece_stops_the_send_and_warns_the_user():
     assert delivered is False
 
 
+def _jpeg(size=(4, 4)):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, "gray").save(buffer, "JPEG")
+    return buffer.getvalue()
+
+
 class FakeImage:
-    def __init__(self, size=1024, content_type="image/jpeg"):
+    def __init__(self, size=1024, content_type="image/jpeg", data=None):
         self.size = size
         self.content_type = content_type
+        self.data = _jpeg() if data is None else data
         self.filename = "photo.jpg"
         self.read_calls = 0
 
     async def read(self):
         self.read_calls += 1
-        return b"bytes"
+        return self.data
 
 
 def _image_message(channel, attachments, content=""):
@@ -288,19 +299,56 @@ def _image_message(channel, attachments, content=""):
 @patch("channels.discord_ch.handle_message", return_value="Veo un gato")
 def test_an_image_reaches_the_core_as_a_data_url(mock_handle):
     discord_ch.db_path, discord_ch.persona, discord_ch.sessions = ":memory:", "persona", {("discord", "42"): Session(language="es")}
-    asyncio.run(discord_ch.on_message(_image_message(FakeChannel(), [FakeImage()], "¿qué ves?")))
-    images = mock_handle.call_args[1]["images"]
-    assert len(images) == 1
-    assert images[0].startswith("data:image/jpeg;base64,")
+    photo = FakeImage(content_type="image/png")
+    asyncio.run(discord_ch.on_message(_image_message(FakeChannel(), [photo], "¿qué ves?")))
+    assert mock_handle.call_args[1]["images"] == ["data:image/jpeg;base64," + base64.b64encode(photo.data).decode()]
+
+
+@pytest.mark.parametrize("text", ["¿qué ves?", "what do you see?"])
+@patch("channels.discord_ch.handle_message", return_value="ok")
+def test_an_image_over_the_size_limit_is_refused_without_being_downloaded(mock_handle, text, caplog):
+    discord_ch.db_path, discord_ch.persona, discord_ch.sessions = ":memory:", "persona", {("discord", "42"): Session(language="es")}
+    heavy = FakeImage(size=config.IMAGE_DOWNLOAD_MAX_BYTES + 1)
+    with caplog.at_level(logging.INFO, logger="core.images"):
+        asyncio.run(discord_ch.on_message(_image_message(FakeChannel(), [heavy], text)))
+    assert mock_handle.call_args[1]["images"] == []
+    assert mock_handle.call_args[1]["refusal"] == "image_too_large"
+    assert heavy.read_calls == 0
+    assert f"image refused: reason=too_large bytes={heavy.size} content_type='image/jpeg' error=-" in caplog.text
+    assert "photo.jpg" not in caplog.text
+
+
+@pytest.mark.parametrize("text", ["¿qué ves?", "what do you see?"])
+@patch("channels.discord_ch.handle_message", return_value="ok")
+def test_one_unreadable_image_refuses_the_message_and_the_next_is_not_read(mock_handle, text):
+    discord_ch.db_path, discord_ch.persona, discord_ch.sessions = ":memory:", "persona", {("discord", "42"): Session(language="es")}
+    broken, next_one = FakeImage(data=b"not an image"), FakeImage()
+    asyncio.run(discord_ch.on_message(_image_message(FakeChannel(), [broken, next_one], text)))
+    assert mock_handle.call_args[1]["images"] == []
+    assert mock_handle.call_args[1]["refusal"] == "image_unreadable"
+    assert next_one.read_calls == 0
 
 
 @patch("channels.discord_ch.handle_message", return_value="ok")
-def test_an_image_over_the_size_limit_is_refused_without_being_downloaded(mock_handle):
+def test_a_large_photo_reaches_the_core_reduced_off_the_event_loop(mock_handle):
+    from core import images
     discord_ch.db_path, discord_ch.persona, discord_ch.sessions = ":memory:", "persona", {("discord", "42"): Session(language="es")}
-    heavy = FakeImage(size=config.IMAGE_MAX_BYTES + 1)
-    asyncio.run(discord_ch.on_message(_image_message(FakeChannel(), [heavy], "¿qué ves?")))
-    assert mock_handle.call_args[1]["images"] is None
-    assert heavy.read_calls == 0
+    threads = []
+
+    def spy(data, content_type):
+        threads.append(threading.current_thread())
+        return images.prepare_image(data, content_type)
+
+    photo = FakeImage(data=_jpeg((3000, 2000)))
+    with patch("channels.discord_ch.prepare_image", side_effect=spy):
+        asyncio.run(discord_ch.on_message(_image_message(FakeChannel(), [photo], "¿qué ves?")))
+    sent = mock_handle.call_args[1]["images"]
+    assert len(sent) == 1
+    assert sent[0].startswith("data:image/jpeg;base64,")
+    reduced = Image.open(io.BytesIO(base64.b64decode(sent[0].split(",", 1)[1])))
+    assert max(reduced.size) == config.IMAGE_MAX_SIDE
+    assert mock_handle.call_args[1]["refusal"] is None
+    assert len(threads) == 1 and threads[0] is not threading.main_thread()
 
 
 @patch("channels.discord_ch.handle_message", return_value="ok")
@@ -320,10 +368,19 @@ def test_an_attachment_that_is_not_an_image_is_not_treated_as_one(mock_handle):
     assert mock_handle.call_args[1]["images"] == []
 
 
-@patch("channels.discord_ch.find_user_by_key", return_value={"id": 1, "language": "es"})
-def test_handle_message_refuses_an_image_that_was_too_large(mock_user):
-    reply = discord_ch.handle_message(":memory:", {}, "42", "¿qué ves?", "persona", images=None)
-    assert reply == msg("image_too_large", "es", megabytes=config.IMAGE_MAX_BYTES // (1024 * 1024))
+@pytest.mark.parametrize("refusal, language, text, sentence", [
+    ("image_too_large", "es", "¿qué ves?", "Esa imagen pesa demasiado (máximo 10 MB). ¿Puedes enviarme una más liviana, por favor?"),
+    ("image_too_large", "en", "what do you see?", "That image is too heavy (maximum 10 MB). Could you send me a lighter one, please?"),
+    ("image_unreadable", "es", "¿qué ves?", "No pude abrir esa imagen; ¿puedes enviarla otra vez?"),
+    ("image_unreadable", "en", "what do you see?", "I couldn't open that image; could you send it again?"),
+])
+def test_handle_message_answers_a_refused_image_in_the_users_language(refusal, language, text, sentence):
+    with patch("channels.discord_ch.find_user_by_key", return_value={"id": 1, "language": language}):
+        with patch("channels.discord_ch.safe_handle_turn") as mock_turn:
+            reply = discord_ch.handle_message(":memory:", {}, "42", text, "persona", refusal=refusal)
+    assert reply == msg(refusal, language, megabytes=config.IMAGE_DOWNLOAD_MAX_BYTES // (1024 * 1024))
+    assert reply == sentence
+    assert not mock_turn.called
 
 
 @patch("channels.discord_ch.find_user_by_key", return_value={"id": 1, "language": "es", "timezone": "UTC"})

@@ -101,6 +101,9 @@ DISCORD_MESSAGE_LIMIT = 2000   # hard limit Discord enforces per outgoing messag
 # --- Image Configuration ---
 IMAGE_MAX_COUNT = 3   # the floor of the vision roster, so a fallback can serve whatever the primary accepted
 IMAGE_MAX_BYTES = 5 * 1024 * 1024   # one provider caps a whole request at 20 MB and base64 inflates by a third
+IMAGE_DOWNLOAD_MAX_BYTES = 10 * 1024 * 1024   # announced 10 MB free-account limit (unverified); MiB avoids rounding at the limit
+IMAGE_MAX_SIDE = 2048   # vision models downscale to about this, so a longer side only costs bytes
+IMAGE_JPEG_QUALITY = 85   # fixed quality for reduced images
 
 # --- Search Configuration ---
 SEARCH_PROVIDERS = ["tavily", "duckduckgo"]   # ordered; search() tries each in turn, falls through on failure

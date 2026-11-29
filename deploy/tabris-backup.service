@@ -8,3 +8,5 @@ Group=tabris
 WorkingDirectory=/opt/tabris/repo
 Environment=TABRIS_DATA_DIR=/opt/tabris/data
 ExecStart=/opt/tabris/.venvs/tabris/bin/python -m tools.backup /var/backups/tabris
+# Runs only after a verified copy, as root ("+"): a mirror of the copies, owner-only, for the off-host pull's own account
+ExecStartPost=+/usr/bin/rsync -a --delete --chown=vpsbackup:vpsbackup --chmod=D700,F600 /var/backups/tabris/ /srv/backups/tabris/
