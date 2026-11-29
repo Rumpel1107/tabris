@@ -361,6 +361,32 @@ def test_only_the_accepted_number_of_images_is_downloaded(mock_handle):
     assert sum(image.read_calls for image in sent) == config.IMAGE_MAX_COUNT
 
 
+@pytest.mark.parametrize("text", ["¿qué ves?", "what do you see?"])
+@patch("channels.discord_ch.handle_message", return_value="ok")
+def test_an_oversized_image_past_the_accepted_count_does_not_refuse_the_message(mock_handle, text, caplog):
+    discord_ch.db_path, discord_ch.persona, discord_ch.sessions = ":memory:", "persona", {("discord", "42"): Session(language="es")}
+    extra = FakeImage(size=config.IMAGE_DOWNLOAD_MAX_BYTES + 1)
+    sent = [FakeImage() for _ in range(config.IMAGE_MAX_COUNT)] + [extra]
+    with caplog.at_level(logging.INFO, logger="core.images"):
+        asyncio.run(discord_ch.on_message(_image_message(FakeChannel(), sent, text)))
+    assert mock_handle.call_args[1]["refusal"] is None
+    assert len(mock_handle.call_args[1]["images"]) == config.IMAGE_MAX_COUNT
+    assert mock_handle.call_args[1]["images_seen"] == config.IMAGE_MAX_COUNT + 1
+    assert extra.read_calls == 0
+    assert "image refused:" not in caplog.text
+
+
+@patch("channels.discord_ch.handle_message", return_value="ok")
+def test_guard_an_oversized_image_among_the_accepted_ones_refuses_before_any_download(mock_handle):
+    discord_ch.db_path, discord_ch.persona, discord_ch.sessions = ":memory:", "persona", {("discord", "42"): Session(language="es")}
+    sent = [FakeImage() for _ in range(config.IMAGE_MAX_COUNT - 1)]
+    sent += [FakeImage(size=config.IMAGE_DOWNLOAD_MAX_BYTES + 1), FakeImage()]
+    asyncio.run(discord_ch.on_message(_image_message(FakeChannel(), sent)))
+    assert mock_handle.call_args[1]["refusal"] == "image_too_large"
+    assert mock_handle.call_args[1]["images"] == []
+    assert all(image.read_calls == 0 for image in sent)
+
+
 @patch("channels.discord_ch.handle_message", return_value="ok")
 def test_an_attachment_that_is_not_an_image_is_not_treated_as_one(mock_handle):
     discord_ch.db_path, discord_ch.persona, discord_ch.sessions = ":memory:", "persona", {("discord", "42"): Session(language="es")}

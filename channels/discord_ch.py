@@ -52,7 +52,10 @@ async def on_message(message):
     if voice is None:
         pictures = [a for a in message.attachments if (a.content_type or "").startswith("image/")]
         images_seen = len(pictures)
-        oversized = next((picture for picture in pictures if picture.size > config.IMAGE_DOWNLOAD_MAX_BYTES), None)
+        oversized = next(
+            (picture for picture in pictures[:config.IMAGE_MAX_COUNT] if picture.size > config.IMAGE_DOWNLOAD_MAX_BYTES),
+            None,
+        )
         if oversized is not None:
             log_refusal("too_large", oversized.size, oversized.content_type)
             refusal = "image_too_large"

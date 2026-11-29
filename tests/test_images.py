@@ -57,9 +57,20 @@ def test_a_large_or_heavy_image_is_reduced_keeping_its_proportions(size, expecte
 
 
 _CUT = _noise((200, 100))[:100]
+
+
+def _cut_in_half(fmt):
+    data = _noise((40, 30), fmt)
+    cut = data[:len(data) // 2]
+    assert Image.open(io.BytesIO(cut)).size == (40, 30)
+    return cut
+
+
 _REFUSALS = [
     (b"not an image", "unreadable", "image_unreadable", "UnidentifiedImageError", {}),
     (_CUT, "unreadable", "image_unreadable", "(?!-)[A-Za-z]+", {}),
+    (_cut_in_half("PNG"), "unreadable", "image_unreadable", "(?!-)[A-Za-z]+", {}),
+    (_cut_in_half("JPEG"), "unreadable", "image_unreadable", "(?!-)[A-Za-z]+", {}),
     (_encode(Image.new("RGB", (10, 10)), "BMP"), "unreadable", "image_unreadable", "UnidentifiedImageError", {}),
     (_encode(Image.new("RGB", (100, 100))), "decompression_bomb", "image_unreadable", "-", {"pixels": 6000}),
     (_encode(Image.new("RGB", (100, 100))), "decompression_bomb", "image_unreadable", "DecompressionBombError", {"pixels": 4000}),
@@ -68,7 +79,7 @@ _REFUSALS = [
 
 
 @pytest.mark.parametrize("data, reason, key, error, pins", _REFUSALS,
-                         ids=["text", "truncated", "bmp", "bomb-warned", "bomb-raised", "too-heavy"])
+                         ids=["text", "truncated", "truncated-small-png", "truncated-small-jpeg", "bmp", "bomb-warned", "bomb-raised", "too-heavy"])
 def test_an_image_that_cannot_be_used_is_refused_and_logged(data, reason, key, error, pins, caplog):
     from core.images import ImageRefused
     with patch.object(config, "IMAGE_MAX_SIDE", 64), patch.object(config, "IMAGE_MAX_BYTES", pins.get("max_bytes", 10**7)):
@@ -82,6 +93,22 @@ def test_an_image_that_cannot_be_used_is_refused_and_logged(data, reason, key, e
     assert re.fullmatch(rf"image refused: reason={reason} bytes={len(data)} content_type='image/png' error={error}", lines[0])
     for fragment in (base64.b64encode(data).decode()[:16], repr(data[:16])[2:-1], data.decode("latin-1")[:12]):
         assert fragment not in caplog.text
+
+
+def test_guard_a_large_photo_is_never_decoded_at_full_size():
+    data = _encode(Image.new("RGB", (3000, 2000), "gray"), "JPEG")
+    real_load, sizes = ImageFile.ImageFile.load, []
+
+    def recording_load(self, *args, **kwargs):
+        sizes.append(self.size)
+        return real_load(self, *args, **kwargs)
+
+    with patch.object(config, "IMAGE_MAX_SIDE", 64):
+        with patch.object(ImageFile.ImageFile, "load", autospec=True, side_effect=recording_load):
+            out, _ = _prepare(data, "image/jpeg")
+    result = Image.open(io.BytesIO(out))
+    assert (result.format, max(result.size)) == ("JPEG", 64)
+    assert (3000, 2000) not in sizes
 
 
 def test_guard_pillows_safety_settings_stay_at_their_defaults():

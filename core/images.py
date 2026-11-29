@@ -42,6 +42,7 @@ def prepare_image(data: bytes, content_type: str) -> tuple[bytes, str]:
                     raise ImageRefused("decompression_bomb")
                 before = image.size
                 if max(before) <= config.IMAGE_MAX_SIDE and len(data) <= config.IMAGE_MAX_BYTES:
+                    image.load()
                     return data, MIME_TYPES[image.format]
                 image.thumbnail((config.IMAGE_MAX_SIDE, config.IMAGE_MAX_SIDE))
                 image = ImageOps.exif_transpose(image)

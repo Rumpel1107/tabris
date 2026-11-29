@@ -8,6 +8,8 @@ in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent deta
 
 ## [Unreleased]
 
+## [v0.2.5] — 2026-11-29
+
 ### Changed
 - The daily backup also mirrors its copies into `/srv/backups/tabris`, owner-only to the account that pulls them off the host; the unit is reinstalled by hand once, since `deploy.sh` does not install units.
 
