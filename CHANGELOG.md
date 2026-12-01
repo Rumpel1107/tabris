@@ -8,6 +8,16 @@ in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent deta
 
 ## [Unreleased]
 
+### Added
+- `tools/remote.sh` deploys a tag from the workbench over SSH: `TABRIS_DEPLOY_HOST=<ssh host> tools/remote.sh <tag>`.
+
+### Changed
+- The deploy script checks the host against `TABRIS_PRODUCTION_HOST` in the keys file instead of a name written in it; add that line to `/opt/tabris/tabris.env` by hand before deploying this version, or the deploy is refused.
+- The models each role and transcription call are read from `models.toml` at start; Tabris refuses to start when that file is missing or incomplete.
+
+### Removed
+- `bytedance-seed/seed-1.6-flash`, the image role's third model, gone from OpenRouter's catalog; images keep two models, and a turn fails once both are unavailable.
+
 ## [v0.2.5] — 2026-11-29
 
 ### Changed

@@ -28,7 +28,7 @@ Under the hood, each kind of request runs on a model chosen for that job rather 
 - **One profile across channels** — a short-lived code issued on one channel and pasted on another links both to the same profile, so the memory follows the person rather than the account.
 - **Web access** — the assistant searches the web and reads pages when a question needs current information.
 - **Voice and images** — a voice message is transcribed and answered like any other message, and a photo or screenshot is looked at and answered. Neither is ever written to disk: what is stored is the text, plus a note that something came with it.
-- **A model per task** — each request is routed to a role, and every role runs on the model picked for that job: a small fast one classifies intent, a code-strong one answers programming questions, a dedicated one distills memory in the background, and general chat gets its own. Roles and their models are plain data in `config.py`.
+- **A model per task** — each request is routed to a role, and every role runs on the model picked for that job: a small fast one classifies intent, a code-strong one answers programming questions, a dedicated one distills memory in the background, and general chat gets its own. Each role's models are plain data in `models.toml`, its other settings in `config.py`.
 - **Automatic fallback** — each role carries an ordered list of providers. On error or exhausted quota the next one takes over, ending with a local model as the last resort.
 - **Channel-agnostic core** — channels are thin adapters over shared logic, so a new one is an adapter rather than a rewrite. Onboarding, abuse limits and memory are written once and inherited by every channel.
 - **Guarded by default** — every incoming message passes a length cap and a per-user rate limit before it reaches a model, on any channel.
@@ -102,6 +102,8 @@ A deployment keeps data and keys **outside** the checkout, so an update can neve
   deploy.sh     the deploy script, kept outside the checkout it rewrites
 ```
 
+The keys file also holds `TABRIS_PRODUCTION_HOST=<the server's host name, as hostname prints it>`, which the deploy script checks before anything; add it once by hand.
+
 The keys file is read by the service manager, which does **not** apply dotenv rules: a quoted value arrives with its quotes attached and fails as if the key were wrong.
 
 Four units live in `deploy/`, installed into the system and enabled:
@@ -123,6 +125,8 @@ sudo /opt/tabris/deploy.sh v0.1.9    # go back to the previous one
 sudo journalctl -u tabris | grep "starting Tabris" | tail -1   # the version now running
 ```
 
+From the workbench, run `TABRIS_DEPLOY_HOST=<ssh host> tools/remote.sh v0.2.0` to run the same command on the server over SSH; type sudo's password when prompted. Set `TABRIS_DEPLOY_DIR` if the deploy script is installed elsewhere than `/opt/tabris`; it only chooses which script runs, since `sudo` does not pass the variable on and the script keeps its own default.
+
 Tabris writes its version into the log as it starts, which is the answer to "what is running" that cannot
 be wrong: it is the process itself reporting what it loaded. Asking the checkout instead
 (`sudo -u tabris git -C /opt/tabris/repo describe --tags`) says what is *on disk*, which is the same
@@ -141,9 +145,10 @@ It records what is in service, checks out the tag, installs dependencies only if
 core/           channel-agnostic logic: conversation, onboarding, memory, providers, search, prompts, database
 channels/       thin adapters, one per channel: cli.py, discord_ch.py
 tools/          operator scripts: setup.sh, admin.py (export, suspend, restore, erase),
-                backup.py, probe.py and deploy.sh
+                backup.py, probe.py, deploy.sh and remote.sh
 deploy/         the service and timer definitions for an always-on host
-config.py       structure and non-secret configuration (roles, providers, limits)
+config.py       structure and non-secret configuration (roles, limits)
+models.toml     the models each role and transcription call, in order
 prompts/        persona.md — the assistant's identity, loaded into the system prompt
 data/           SQLite database, local identity file and data exports — gitignored, created on
                 first run; override its location with TABRIS_DATA_DIR

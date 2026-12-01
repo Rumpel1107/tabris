@@ -1,5 +1,7 @@
 from dotenv import load_dotenv
+from collections.abc import Iterable
 import os
+import tomllib
 
 load_dotenv()
 
@@ -12,55 +14,94 @@ AGENT_ROLES = {
     "general": {
         "description": "general questions, conversation, explanations, anything not code",
         "temperature": 0.7,
-        "providers": [
-            {"provider": "deepseek",   "model": "deepseek-chat"},
-            {"provider": "openrouter", "model": "openai/gpt-oss-120b"},
-            {"provider": "openrouter", "model": "z-ai/glm-5.2"},
-        ],
     },
     "code": {
         "description": "programming, debugging, scripts, technical code, functions",
         "temperature": 0.2,
-        "providers": [
-            {"provider": "openrouter", "model": "z-ai/glm-5.2"},
-            {"provider": "deepseek",   "model": "deepseek-chat"},
-            {"provider": "openrouter", "model": "openai/gpt-oss-120b"},
-        ],
     },
     "memory": {
         "description": "background memory distillation, not user-facing",
         "internal": True,   # the system calls this role directly; a user message is never routed to it
         "temperature": 0.0,
-        "providers": [
-            {"provider": "deepseek",   "model": "deepseek-chat"},
-            {"provider": "openrouter", "model": "openai/gpt-oss-120b"},
-            {"provider": "openrouter", "model": "z-ai/glm-5.2"},
-        ],
     },
     "vision": {
         "description": "a turn carrying an image the model has to look at",
         "internal": True,   # chosen in code when an image is in view; the router only ever sees text
         "temperature": 0.7,
         "timeout": 40,      # a real call with images took 26 seconds against the global ceiling of 15
-        "providers": [
-            {"provider": "openrouter", "model": "openai/gpt-5-nano"},
-            {"provider": "openrouter", "model": "z-ai/glm-5.3-flash"},          # item 35m
-            {"provider": "openrouter", "model": "bytedance-seed/seed-1.6-flash"},  # item 35m
-        ],
     },
     "router": {
         "description": "classifies user intent into one of the available roles",
         "temperature": 0.0,
-        "providers": [
-            {"provider": "groq",     "model": "openai/gpt-oss-20b"},
-            {"provider": "gemini",   "model": "gemini-3.5-flash-lite"},
-            {"provider": "deepseek", "model": "deepseek-chat"},
-        ],
     },
 }
 
+DIRECT_PROVIDERS = ("deepseek", "groq", "gemini")
+TRANSCRIBE_SERVED_BY = ("groq",)
+
+
+class ModelsFileError(ValueError):
+    """models.toml is missing, does not parse, or does not give every role its models."""
+
+
+def model_link(model_id: str) -> dict | None:
+    """Convert a model id into one provider link."""
+    prefix, separator, model = model_id.partition(":")
+    if not separator or not prefix or "/" in prefix:
+        return {"provider": "openrouter", "model": model_id}
+    if prefix not in DIRECT_PROVIDERS or not model:
+        return None
+    return {"provider": prefix, "model": model}
+
+
+def read_models(path: str, roles: Iterable[str]) -> dict[str, list[dict]]:
+    """Read and validate model chains from a TOML file."""
+    try:
+        with open(path, "rb") as file:
+            data = tomllib.load(file)
+    except OSError as error:
+        raise ModelsFileError(f"{path}: cannot be read ({error})") from error
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        raise ModelsFileError(f"{path}: does not parse ({error})") from error
+
+    names = [*roles, "transcribe"]
+    for name in names:
+        if name not in data:
+            raise ModelsFileError(f"{path}: no table for '{name}'")
+    for name in data:
+        if name not in names:
+            raise ModelsFileError(f"{path}: unknown table '{name}'")
+
+    raw_models = {}
+    for name in names:
+        table = data[name]
+        if (not isinstance(table, dict) or set(table) != {"models"}
+                or not isinstance(table.get("models"), list) or not table["models"]
+                or any(not isinstance(model, str) or not model for model in table["models"])):
+            raise ModelsFileError(f"{path}: '{name}' must hold only a non-empty list 'models' of model ids")
+        raw_models[name] = table["models"]
+
+    models = {}
+    for name in names:
+        models[name] = []
+        for model in raw_models[name]:
+            link = model_link(model)
+            if link is None:
+                raise ModelsFileError(f"{path}: '{model}' names no known provider")
+            models[name].append(link)
+    for model, link in zip(raw_models["transcribe"], models["transcribe"]):
+        if link["provider"] not in TRANSCRIBE_SERVED_BY:
+            raise ModelsFileError(f"{path}: '{model}' names no transcription provider")
+    if len({link["model"] for link in models["transcribe"]}) != 1:
+        raise ModelsFileError(f"{path}: 'transcribe' models must share one model id")
+    return models
+
 # --- Memory Configuration ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODELS_PATH = os.path.join(BASE_DIR, "models.toml")
+MODELS = read_models(MODELS_PATH, AGENT_ROLES)
+for role in AGENT_ROLES:
+    AGENT_ROLES[role]["providers"] = MODELS[role]
 PERSONA_PATH = os.path.join(BASE_DIR, "prompts", "persona.md")
 DATA_DIR = os.getenv("TABRIS_DATA_DIR", os.path.join(BASE_DIR, "data"))
 DB_PATH = os.path.join(DATA_DIR, f"{AGENT_NAME.lower()}.db")
@@ -113,8 +154,8 @@ SEARCH_TEXT_RESULTS = 3   # results per search that carry page text; the rest ar
 SEARCH_TEXT_BUDGET = 16000   # page text one turn may carry in total; spent, later searches fall back to snippets
 
 # --- Transcription Configuration ---
-TRANSCRIBE_PROVIDERS = ["groq"]   # ordered; transcribe() tries each in turn, falls through on failure
-TRANSCRIBE_MODEL = "whisper-large-v3-turbo"
+TRANSCRIBE_PROVIDERS = [link["provider"] for link in MODELS["transcribe"]]   # ordered; transcribe() tries each in turn, falls through on failure
+TRANSCRIBE_MODEL = MODELS["transcribe"][0]["model"]
 AUDIO_MAX_SECONDS = 240   # reject a voice message longer than this before downloading or transcribing it
 AUDIO_SILENCE_MIN_SECONDS = 2   # a recording shorter than this carries too little signal to judge its density
 AUDIO_MIN_CHARS_PER_SECOND = 3   # from here up, a transcript thinner than this is a stock phrase written over silence

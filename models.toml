@@ -1,0 +1,21 @@
+# The models each role calls, in the order tried; temperatures, timeouts and descriptions are in config.py.
+[general]
+models = ["deepseek:deepseek-chat", "openai/gpt-oss-120b", "z-ai/glm-5.2"]
+
+[code]
+models = ["z-ai/glm-5.2", "deepseek:deepseek-chat", "openai/gpt-oss-120b"]
+
+[memory]
+models = ["deepseek:deepseek-chat", "openai/gpt-oss-120b", "z-ai/glm-5.2"]
+
+[vision]
+models = [
+    "openai/gpt-5-nano",
+    "z-ai/glm-5.3-flash", # item 35m
+]
+
+[router]
+models = ["groq:openai/gpt-oss-20b", "gemini:gemini-3.5-flash-lite", "deepseek:deepseek-chat"]
+
+[transcribe]
+models = ["groq:whisper-large-v3-turbo"]

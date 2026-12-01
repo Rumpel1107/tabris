@@ -30,7 +30,7 @@ uses.
    behaviour. Every real miss becomes a case in the probe's lot, which grows from production, not
    from imagination.
 6. SECRETS NEVER ENTER THE REPOSITORY: structure and non-secret configuration live in `config.py`
-   (committed); every key and credential lives in `.env` (gitignored), documented by
+   and the models each role calls in `models.toml` (both committed); every key and credential lives in `.env` (gitignored), documented by
    `.env.example`. A secret is read from a file only — never a service definition, a command
    line, or a log line.
 7. A SCHEMA CHANGE IS ADDITIVE: a new column, table or index, guarded so it is safe to run on

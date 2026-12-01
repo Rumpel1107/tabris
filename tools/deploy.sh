@@ -15,14 +15,25 @@ if [ $# -ne 1 ]; then
 fi
 TARGET=$1
 
-# Production lives only on the VPS; the workbench moved to the homelab (2026-11-02).
-if [ "$(hostname)" != "production-host" ]; then
-    echo "this puts a version into production: run it on production-host, not $(hostname)" >&2
+# Production runs only on the machine the keys file names.
+if [ ! -f "$KEYS_FILE" ]; then
+    echo "this puts a version into production: no keys file at $KEYS_FILE, run it with sudo on the production server" >&2
     exit 2
 fi
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "run this with sudo: restarting the service needs root" >&2
+    exit 2
+fi
+
+expected=$(sed -n 's/^TABRIS_PRODUCTION_HOST=//p' "$KEYS_FILE" | tail -n 1)
+if [ -z "$expected" ]; then
+    echo "TABRIS_PRODUCTION_HOST is empty or missing in $KEYS_FILE: set it to the production server's host name" >&2
+    exit 2
+fi
+
+if [ "$expected" != "$(hostname)" ]; then
+    echo "this puts a version into production: this machine is not the one TABRIS_PRODUCTION_HOST names in $KEYS_FILE" >&2
     exit 2
 fi
 
