@@ -16,6 +16,7 @@ from core.account import deletion_deadline
 from core.db import create_link_code, deactivate_message, get_facts, get_instructions, get_last_message_time, get_user, get_user_channels, save_fact, save_message, update_user_profile
 from core.onboarding import resolve_location
 from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
+from core.recall import SEARCH_CONVERSATION_TOOL, search_conversation
 from core.search import FailedFetch, TextBudget, web_fetch, web_search
 from core.strings import MESSAGES, msg
 from core.text import drop_unverifiable_links, find_urls, hosts_of, untraceable_urls
@@ -293,8 +294,8 @@ def _run_forget_fact(db_path, user_id, fact_id):
         return f"No active fact with id {fact_id}."
     return f"Forgotten fact [{fact_id}]: {forgotten}"
 
-# Tools whose result is written by whoever owns the page, not by this project.
-UNTRUSTED_TOOLS = frozenset({"web_search", "web_fetch"})
+# Tools whose result holds text this project did not write: a page's owner's, or one a user once pasted.
+UNTRUSTED_TOOLS = frozenset({"web_search", "web_fetch", "search_conversation"})
 
 CALL_REFUSED = "This call could not run: {reason}."
 CALL_REFUSED_PATTERN = re.compile(re.escape(CALL_REFUSED).replace(r"\{reason\}", r"[^.\r\n]*") + r"\s*", re.IGNORECASE)
@@ -642,13 +643,14 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
         result = run_with_tools(
             role,
             call_messages,
-            tools=[WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL],
+            tools=[WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL, SEARCH_CONVERSATION_TOOL],
             extra_executors={
                 "forget_fact": lambda fact_id: _run_forget_fact(db_path, session.user_id, fact_id),
                 "list_facts": _run_list_facts,
                 "remember_fact": lambda content: _run_remember_fact(db_path, session.user_id, content),
                 "request_link_code": lambda: _run_request_link_code(db_path, session.user_id),
                 "update_profile": lambda **fields: _run_update_profile(db_path, session.user_id, **fields),
+                "search_conversation": lambda query="": search_conversation(db_path, session.user_id, user_timezone, query),
             },
             seen_urls=seen_urls,
             force_search=verdict != "stable",

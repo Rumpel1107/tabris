@@ -1,6 +1,7 @@
 import config
 import logging
 from core import providers
+from core import zones
 from core.db import create_user_with_channel, find_link_code, get_user, redeem_link_code
 from core.prompt import fence_user_input
 from core.strings import msg
@@ -64,7 +65,7 @@ Message: {fence_user_input(text)}"""
 
 
 def parse_location(response: str, text: str) -> ResolvedLocation | None:
-    """Read the model's two lines into what is stored, or None when the reply carries no city line."""
+    """Read the model's lines; an invalid or out-of-country zone is ambiguous."""
     city = _read_labelled(response, "city")
     if not city:
         return None
@@ -72,6 +73,12 @@ def parse_location(response: str, text: str) -> ResolvedLocation | None:
     try:
         ZoneInfo(timezone)
     except Exception:
+        return ResolvedLocation(city=city, timezone="", ambiguous=True)
+    tables = zones.zone_tables()
+    if tables is None:
+        return ResolvedLocation(city=city, timezone="", ambiguous=True)
+    if not zones.fits_country(city, timezone, tables):
+        logger.warning("location: the time zone does not belong to the country named")
         return ResolvedLocation(city=city, timezone="", ambiguous=True)
     return ResolvedLocation(city=city, timezone=timezone, ambiguous=False)
 

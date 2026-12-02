@@ -7,7 +7,32 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from core.providers import PROVIDER_CONFIG
+from tests import mock_chat
 from tools import probe_models
+
+
+def _spied_probe_call(monkeypatch, call, provider):
+    """Run a probe call through a recording transport and a spy on `create`; return the body and the keywords."""
+    requests, keywords = [], []
+    client = mock_chat.client_for(PROVIDER_CONFIG[provider]["base_url"], mock_chat.recorder(requests, tool=call == "call_forced"))
+    create = client.chat.completions.create
+    monkeypatch.setattr(client.chat.completions, "create", lambda **kwargs: keywords.append(kwargs) or create(**kwargs))
+    getattr(probe_models, call)(client, provider, "vendor/model-e", [{"role": "user", "content": "what time is it in Lima?"}])
+    return requests[0][1], keywords[0]
+
+
+@pytest.mark.parametrize("call", ["call_model", "call_forced"])
+def test_a_probe_call_sends_what_production_sends(monkeypatch, call):
+    body, _ = _spied_probe_call(monkeypatch, call, "openrouter")
+    assert body["provider"] == {"data_collection": "deny", "quantizations": ["fp8", "fp16", "bf16", "fp32", "unknown"],
+                                "sort": "price"}
+
+
+@pytest.mark.parametrize("call", ["call_model", "call_forced"])
+def test_guard_a_probe_call_to_a_direct_provider_sends_no_preferences_and_no_extra_body(monkeypatch, call):
+    body, keywords = _spied_probe_call(monkeypatch, call, "deepseek")
+    assert "provider" not in body
+    assert "extra_body" not in keywords
 
 
 CATALOG_PAYLOAD = {
@@ -114,8 +139,9 @@ def test_the_simple_probes_expect_the_one_code_they_drew(mode):
 
 
 def test_probing_a_model_reports_how_long_it_took_and_whether_it_read(capsys):
-    with patch("tools.probe_models.call_model", return_value=(1.5, "7412")):
+    with patch("tools.probe_models.call_model", return_value=(1.5, "7412")) as fake:
         assert probe_models.main(["probe", "openrouter", "vendor/sees:free", "--rounds", "2"]) == 0
+    assert fake.call_args[0][1] == "openrouter"
     printed = capsys.readouterr().out
     assert "vendor/sees:free" in printed
     assert "2/2" in printed
@@ -134,7 +160,7 @@ def test_a_forced_call_sends_the_search_tool_and_names_what_the_model_called():
         return reply
     client.chat.completions.create = create
 
-    _, called = probe_models.call_forced(client, "vendor/obeys", [{"role": "user", "content": "¿a cuánto está el dólar hoy?"}])
+    _, called = probe_models.call_forced(client, "openrouter", "vendor/obeys", [{"role": "user", "content": "¿a cuánto está el dólar hoy?"}])
 
     assert called == "web_search"
     assert sent["tools"] == [probe_models.WEB_SEARCH_TOOL]
@@ -146,14 +172,15 @@ def test_a_forced_call_reports_a_model_that_answered_in_text_instead():
     reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="4.100", tool_calls=None))])
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kwargs: reply)))
 
-    _, called = probe_models.call_forced(client, "vendor/ignores", [{"role": "user", "content": "hola"}])
+    _, called = probe_models.call_forced(client, "openrouter", "vendor/ignores", [{"role": "user", "content": "hola"}])
 
     assert called is None
 
 
 def test_probing_with_tool_choice_counts_the_rounds_the_model_obeyed(capsys):
-    with patch("tools.probe_models.call_forced", side_effect=[(1.0, "web_search"), (1.0, None)]):
+    with patch("tools.probe_models.call_forced", side_effect=[(1.0, "web_search"), (1.0, None)]) as fake:
         assert probe_models.main(["probe", "openrouter", "vendor/sees:free", "--rounds", "2", "--tool-choice"]) == 0
+    assert fake.call_args[0][1] == "openrouter"
     printed = capsys.readouterr().out
     assert "obeyed" in printed
     assert "1/2" in printed

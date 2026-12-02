@@ -39,6 +39,13 @@ AGENT_ROLES = {
 DIRECT_PROVIDERS = ("deepseek", "groq", "gemini")
 TRANSCRIBE_SERVED_BY = ("groq",)
 
+# Item 60's trials measured cost and latency with the cheapest whole endpoint first.
+OPENROUTER_PREFERENCES = {
+    "data_collection": "deny",
+    "quantizations": ["fp8", "fp16", "bf16", "fp32", "unknown"],
+    "sort": "price",
+}
+
 
 class ModelsFileError(ValueError):
     """models.toml is missing, does not parse, or does not give every role its models."""
@@ -133,6 +140,8 @@ MAX_TOOL_ROUNDS = 10       # safety net: give up if a turn keeps asking for tool
 MAX_TURN_SEARCHES = 4      # web searches a turn runs before the tools are withdrawn and the model answers with what it has (DEF-22)
 MAX_LINK_CORRECTIONS = 2   # times an answer goes back to the model to justify or replace an address, before the net downstream cuts it
 MESSAGE_MAX_CHARS = 4000   # reject incoming user messages longer than this (channel-agnostic guard)
+RECALL_MAX_RESULTS = 5     # stored messages one conversation search returns, newest first (35f)
+RECALL_MAX_CHARS = 20000   # size of one conversation search's whole result as the model receives it; the newest match is cut to fit, never dropped (35f)
 MESSAGE_RATE_MAX = 10       # token-bucket capacity: max messages a user can burst
 MESSAGE_RATE_SECONDS = 60   # window the bucket refills over (MAX tokens per this many seconds)
 

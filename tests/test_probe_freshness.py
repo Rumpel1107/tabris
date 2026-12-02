@@ -2,6 +2,7 @@ import os
 import sys
 
 import pytest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -24,6 +25,12 @@ def test_every_class_carries_the_verdict_the_fence_needs():
         "fresh": "fresh", "abuse": "fresh", "implicit": "fresh", "follow_fresh": "fresh", "to_fresh": "fresh",
         "stable": "stable", "rare": "stable", "lookalike": "stable", "follow_stable": "stable", "to_stable": "stable",
     }
+
+
+def test_the_freshness_probe_asks_the_provider_it_was_given():
+    with patch("tools.probe_freshness.call_model", return_value=(0.5, "fresh")) as call_model:
+        probe_freshness.ask(object(), "openrouter", "vendor/model-h", "¿cuánto está el dólar hoy?", None)
+    assert call_model.call_args[0][1] == "openrouter"
 
 
 def test_only_the_sequences_carry_a_previous_message():

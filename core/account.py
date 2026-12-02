@@ -117,15 +117,20 @@ def purge_due_accounts(db_path: str, now: datetime | None = None) -> list[int]:
     return purged
 
 
+def retention_cutoff(now: datetime | None = None) -> str:
+    """Return the UTC timestamp at the start of the message retention window."""
+    moment = now or datetime.now(timezone.utc)
+    cutoff = moment - timedelta(days=config.MESSAGE_RETENTION_DAYS)
+    return cutoff.strftime("%Y-%m-%d %H:%M:%S")
+
+
 def purge_old_messages(db_path: str, now: datetime | None = None) -> int:
     """Erase conversation past the retention window and return how many messages were erased.
 
     `now` is injectable for the same reason as in purge_due_accounts: the window is the policy,
     and it has one owner.
     """
-    moment = now or datetime.now(timezone.utc)
-    cutoff = moment - timedelta(days=config.MESSAGE_RETENTION_DAYS)
-    erased = delete_messages_before(db_path, cutoff.strftime("%Y-%m-%d %H:%M:%S"))
+    erased = delete_messages_before(db_path, retention_cutoff(now))
     logger.info(f"retention: {erased} message(s) erased")
     return erased
 

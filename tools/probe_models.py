@@ -11,7 +11,7 @@ import time
 import zlib
 
 from core.conversation import FORCED_SEARCH, WEB_SEARCH_TOOL
-from core.providers import PROVIDER_CONFIG
+from core.providers import PROVIDER_CONFIG, extra_body
 from openai import OpenAI
 
 logger = logging.getLogger(__name__)
@@ -180,19 +180,29 @@ def build_probe(history_chars: int, mode: str = "image", image_count: int = 1,
     return messages, expected
 
 
-def call_model(client, model: str, messages: list[dict], temperature: float = 0.7) -> tuple[float, str]:
+def _create(client, provider: str, **arguments):
+    preferences = extra_body(provider)
+    if preferences:
+        arguments["extra_body"] = preferences
+    return client.chat.completions.create(**arguments)
+
+
+def call_model(
+    client, provider: str, model: str, messages: list[dict], temperature: float = 0.7,
+) -> tuple[float, str]:
     """Make one real call, returning how long it took and what came back."""
     started = time.monotonic()
-    response = client.chat.completions.create(model=model, messages=messages, temperature=temperature)
+    response = _create(client, provider, model=model, messages=messages, temperature=temperature)
     return time.monotonic() - started, (response.choices[0].message.content or "").strip()
 
 
-def call_forced(client, model: str, messages: list[dict], temperature: float = 0.7) -> tuple[float, str | None]:
+def call_forced(
+    client, provider: str, model: str, messages: list[dict], temperature: float = 0.7,
+) -> tuple[float, str | None]:
     """The call a fresh turn makes since item 35j: the search tool forced. Returns what the model called, or None if it answered in text."""
     started = time.monotonic()
-    response = client.chat.completions.create(
-        model=model, messages=messages, temperature=temperature, tools=[WEB_SEARCH_TOOL], tool_choice=FORCED_SEARCH,
-    )
+    response = _create(client, provider, model=model, messages=messages, temperature=temperature,
+                       tools=[WEB_SEARCH_TOOL], tool_choice=FORCED_SEARCH)
     calls = response.choices[0].message.tool_calls or []
     return time.monotonic() - started, (calls[0].function.name if calls else None)
 
@@ -264,10 +274,10 @@ def _probe(args) -> int:
         for _ in range(args.rounds):
             try:
                 if args.tool_choice:
-                    seconds, called = call_forced(client, model, messages)
+                    seconds, called = call_forced(client, args.provider, model, messages)
                     read = called == "web_search"
                 else:
-                    seconds, answer = call_model(client, model, messages)
+                    seconds, answer = call_model(client, args.provider, model, messages)
                     read = all(reads_code(answer, code) for code in expected)
             except Exception as error:
                 errors.append(classify_error(error))

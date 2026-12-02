@@ -8,14 +8,15 @@ import config
 
 ROLES = ("general", "code", "memory", "vision", "router")
 FIXTURE = {
-    "general": [("deepseek", "deepseek-chat"), ("openrouter", "openai/gpt-oss-120b"), ("openrouter", "z-ai/glm-5.2")],
-    "code": [("openrouter", "z-ai/glm-5.2"), ("deepseek", "deepseek-chat"), ("openrouter", "openai/gpt-oss-120b")],
-    "memory": [("deepseek", "deepseek-chat"), ("openrouter", "openai/gpt-oss-120b"), ("openrouter", "z-ai/glm-5.2")],
-    "vision": [("openrouter", "openai/gpt-5-nano"), ("openrouter", "z-ai/glm-5.3-flash")],
+    "general": [("deepseek", "deepseek-chat"), ("openrouter", "tencent/hy4-flash"), ("openrouter", "z-ai/glm-5.3")],
+    "code": [("openrouter", "deepseek/deepseek-v4.1-flash-1017"), ("openrouter", "z-ai/glm-5.3"), ("deepseek", "deepseek-chat")],
+    "memory": [("deepseek", "deepseek-chat"), ("openrouter", "openai/gpt-6-luna"), ("openrouter", "z-ai/glm-5.2")],
+    "vision": [("openrouter", "openai/gpt-6-luna"), ("openrouter", "z-ai/glm-5.3-flash")],
     "router": [("groq", "openai/gpt-oss-20b"), ("gemini", "gemini-3.5-flash-lite"), ("deepseek", "deepseek-chat")],
 }
 IDS = ["deepseek-chat", "openai/gpt-oss-120b", "z-ai/glm-5.2", "openai/gpt-5-nano", "z-ai/glm-5.3-flash",
-       "bytedance-seed/seed-1.6-flash", "openai/gpt-oss-20b", "gemini-3.5-flash-lite", "whisper-large-v3-turbo"]
+       "bytedance-seed/seed-1.6-flash", "openai/gpt-oss-20b", "gemini-3.5-flash-lite", "whisper-large-v3-turbo",
+       "tencent/hy4-flash", "z-ai/glm-5.3", "deepseek/deepseek-v4.1-flash-1017", "openai/gpt-6-luna"]
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ import time
 from collections import Counter
 
 from core.prompt import fence_user_input
-from core.providers import PROVIDER_CONFIG
+from core.providers import PROVIDER_CONFIG, extra_body
 from tools.probe_meaning import meets_floor, score
 from tools.probe_models import _client, classify_error
 
@@ -197,7 +197,9 @@ def load_lot(path: str) -> list[dict]:
 def call_translation(client, provider: str, model: str, messages: list[dict], temperature: float) -> tuple[float, str, float | None]:
     """Make one real call, returning how long it took, what came back and the cost the provider reported, if any."""
     started = time.monotonic()
-    extra = {"usage": {"include": True}} if provider == "openrouter" else None   # OpenRouter reports each call's cost on request
+    extra = extra_body(provider) or None
+    if extra is not None:
+        extra["usage"] = {"include": True}
     response = client.chat.completions.create(model=model, messages=messages, temperature=temperature, extra_body=extra)
     if not response.choices:
         raise RuntimeError("no choices in the reply")

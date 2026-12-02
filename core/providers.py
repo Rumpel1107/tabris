@@ -37,6 +37,12 @@ PROVIDER_CONFIG = {
     },
 }
 
+
+def extra_body(provider: str) -> dict:
+    """Fields a provider's chat call carries beyond what the SDK sends."""
+    return {"provider": config.OPENROUTER_PREFERENCES} if provider == "openrouter" else {}
+
+
 _clients = {}
 
 def _get_client(provider):
@@ -52,14 +58,16 @@ def _get_client(provider):
     return _clients[provider]
 
 def _call_provider(provider, model, messages, tools=None, temperature=None, timeout=None, tool_choice=None):
-    # Omitted rather than sent as null, so a caller without a temperature keeps the provider default.
-    sampling = {} if temperature is None else {"temperature": temperature}
-    if timeout is not None:
-        sampling["timeout"] = timeout   # the client's own ceiling stands for every role that declares none
-    if tool_choice is not None:
-        sampling["tool_choice"] = tool_choice   # the model still writes the arguments; the call itself is no longer its choice
+    arguments = {"model": model, "messages": messages, "tools": tools}
+    arguments.update({
+        key: value for key, value in {
+            "temperature": temperature, "timeout": timeout, "tool_choice": tool_choice,
+        }.items() if value is not None
+    })
+    if preferences := extra_body(provider):
+        arguments["extra_body"] = preferences
     client = _get_client(provider)
-    response = client.chat.completions.create(model=model, messages=messages, tools=tools, **sampling)
+    response = client.chat.completions.create(**arguments)
     message = response.choices[0].message
     if not message.tool_calls and not (message.content or "").strip():
         # no text and no tool asked for is no answer: raised, so the chain goes on to the next link

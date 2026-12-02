@@ -104,7 +104,7 @@ def main(argv=None) -> int:
         for _ in range(args.rounds):
             time.sleep(args.pause)
             try:
-                seconds, answer = call_model(client, args.model, prompt, temperature=temperature)
+                seconds, answer = call_model(client, args.provider, args.model, prompt, temperature=temperature)
             except Exception as error:
                 errors.append(classify_error(error))
                 continue

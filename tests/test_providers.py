@@ -3,10 +3,13 @@ import os
 import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+import httpx
 import pytest
 import unittest
 from types import SimpleNamespace
+from urllib.parse import urlparse
 from core import providers
+from tests import mock_chat
 from core.providers import chat
 from unittest.mock import ANY, MagicMock, patch
 
@@ -213,6 +216,50 @@ def test_a_role_with_no_provider_is_an_error_and_not_an_empty_reply(mock_get_cli
         chat("general", [{"role": "user", "content": text}])
 
     mock_get_client.assert_not_called()
+
+
+@pytest.fixture
+def mocked_chain(monkeypatch):
+    """Pin `general` to the given links, with every provider's call crossing a recording transport."""
+    def pin(links, message_host_failing=None):
+        requests = []
+        handler = mock_chat.recorder(requests, failing_host=message_host_failing)
+        monkeypatch.setattr(providers, "_clients", {})
+        monkeypatch.setattr(providers, "DeadlineTransport", lambda: httpx.MockTransport(handler))
+        for link in links:
+            monkeypatch.setitem(providers.PROVIDER_CONFIG[link["provider"]], "api_key", "test-key")
+        monkeypatch.setitem(providers.ROLES, "general", {"providers": links, "temperature": 0.7})
+        return requests
+    return pin
+
+
+@pytest.mark.parametrize("text", ["¿qué tiempo hace hoy?", "what's the weather today?"])
+def test_an_openrouter_call_asks_for_no_data_collection_and_whole_weights_cheapest_first(mocked_chain, text):
+    requests = mocked_chain([config.model_link("vendor/model-a")])
+    providers.chat("general", [{"role": "user", "content": text}])
+    [(host, body)] = requests
+    assert host == "openrouter.ai"
+    assert body["model"] == "vendor/model-a"
+    assert body["provider"] == {"data_collection": "deny", "quantizations": ["fp8", "fp16", "bf16", "fp32", "unknown"],
+                                "sort": "price"}
+
+
+def test_an_openrouter_fallback_after_a_direct_failure_carries_the_preferences(mocked_chain):
+    links = [config.model_link("deepseek:model-b"), config.model_link("vendor/model-c")]
+    requests = mocked_chain(links, message_host_failing="api.deepseek.com")
+    providers.chat("general", [{"role": "user", "content": "what's on my calendar tomorrow?"}])
+    assert [host for host, _ in requests] == ["api.deepseek.com", "openrouter.ai"]
+    assert "provider" not in requests[0][1]
+    assert requests[1][1]["provider"] == mock_chat.PREFERENCES
+
+
+@pytest.mark.parametrize("provider", ["deepseek", "groq", "gemini"])
+def test_guard_a_direct_provider_call_carries_no_provider_preferences(mocked_chain, provider):
+    requests = mocked_chain([config.model_link(f"{provider}:model-d")])
+    providers.chat("general", [{"role": "user", "content": "¿qué tengo pendiente esta semana?"}])
+    [(host, body)] = requests
+    assert host == urlparse(providers.PROVIDER_CONFIG[provider]["base_url"]).hostname
+    assert "provider" not in body
 
 
 if __name__ == "__main__":

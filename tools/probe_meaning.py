@@ -194,7 +194,10 @@ def main(argv=None) -> int:
                     verdict, answer = decisions_verdict(body), body.get("answers")
                     cost += float((body.get("usage") or {}).get("cost") or 0)
                 else:
-                    seconds, answer = call_model(client, args.model, check_prompt(case["condition"], case["text"]), temperature=temperature)
+                    seconds, answer = call_model(
+                        client, args.provider, args.model, check_prompt(case["condition"], case["text"]),
+                        temperature=temperature,
+                    )
                     verdict = parse_verdict(answer)
             except Exception as error:
                 errors.append(classify_error(error))

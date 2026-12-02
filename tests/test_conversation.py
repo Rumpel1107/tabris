@@ -271,12 +271,13 @@ class TestHandleTurn(unittest.TestCase):
 
     @patch("core.conversation.providers.chat")
     def test_offers_conversation_tools(self, mock_chat):
+        from core.recall import SEARCH_CONVERSATION_TOOL
         mock_chat.return_value = providers.ChatResponse(content="Respuesta de Tabris", tool_calls=None)
 
         handle_turn(self.session, "Hola", "general", self.db_path)
 
         called_tools = mock_chat.call_args[1]["tools"]
-        self.assertEqual(called_tools, [WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL])
+        self.assertEqual(called_tools, [WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL, SEARCH_CONVERSATION_TOOL])
 
 
 @patch("core.conversation.providers.chat")
@@ -668,7 +669,7 @@ def test_no_chat_tool_can_deactivate_or_delete_an_account(mock_chat):
         offered = {tool["function"]["name"] for tool in mock_chat.call_args.kwargs["tools"]}
         assert offered == {
             "web_search", "web_fetch", "forget_fact", "list_facts",
-            "remember_fact", "request_link_code", "update_profile",
+            "remember_fact", "request_link_code", "update_profile", "search_conversation",
         }
 
 

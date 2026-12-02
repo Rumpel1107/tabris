@@ -236,6 +236,17 @@ def get_messages(db_path, user_id, limit=20):
         ).fetchall()
         return list(reversed([dict(row) for row in rows]))
 
+def get_messages_since(db_path: str, user_id: int, since: str) -> list[dict]:
+    """Return this user's active messages at or after a UTC timestamp, newest first."""
+    with contextlib.closing(_connect(db_path)) as conn:
+        rows = conn.execute(
+            """SELECT id, role, content, created_at FROM messages
+            WHERE user_id=? AND is_active=1 AND created_at>=?
+            ORDER BY created_at DESC, id DESC""",
+            (user_id, since)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
 def get_last_message_time(db_path: str, user_id: int) -> str | None:
     """Return when this user's newest message was stored (UTC), retired ones included."""
     with contextlib.closing(_connect(db_path)) as conn:

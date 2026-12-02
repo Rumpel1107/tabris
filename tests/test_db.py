@@ -540,7 +540,7 @@ def test_save_instruction_is_the_only_code_that_writes_an_instruction():
     writes = re.compile(r"\b(?:INSERT|REPLACE)\b[^;\"']*\bINTO\s+instructions\b", re.IGNORECASE)
     writers = {
         str(path.relative_to(root)): len(writes.findall(path.read_text()))
-        for path in root.rglob("*.py") if "tests" not in path.relative_to(root).parts
+        for path in root.rglob("*.py") if not {"tests", "work"} & set(path.relative_to(root).parts)
     }
 
     assert {path: count for path, count in writers.items() if count} == {"core/db.py": 1}

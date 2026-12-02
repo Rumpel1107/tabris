@@ -177,14 +177,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def ask(client, model: str, text: str, before: str | None) -> tuple[float, str | None, object, float]:
+def ask(
+    client, provider: str, model: str, text: str, before: str | None,
+) -> tuple[float, str | None, object, float]:
     """One classification, by chat or by decision: seconds taken, verdict, raw answer, cost the endpoint reported."""
     if client is None:
         seconds, body = probe_meaning.call_decisions(decisions_payload(model, text, before))
         return seconds, decisions_verdict(body), body.get("answers"), float((body.get("usage") or {}).get("cost") or 0)
     prompt = classifier_prompt(text) if before is None else context_prompt(before, text)
     temperature = config.AGENT_ROLES["router"]["temperature"]   # the real router's setting, or the comparison ranks noise
-    seconds, answer = call_model(client, model, prompt, temperature=temperature)
+    seconds, answer = call_model(client, provider, model, prompt, temperature=temperature)
     return seconds, parse_verdict(answer), answer, 0.0
 
 
@@ -198,7 +200,7 @@ def main(argv=None) -> int:
             for _ in range(args.rounds):
                 time.sleep(args.pause)
                 try:
-                    seconds, verdict, answer, spent = ask(client, args.model, case["text"], before)
+                    seconds, verdict, answer, spent = ask(client, args.provider, args.model, case["text"], before)
                 except Exception as error:
                     errors.append(classify_error(error))
                     continue
