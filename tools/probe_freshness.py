@@ -43,6 +43,10 @@ def _lookalike(text, language):
     return _case(text, language, "lookalike", "stable")
 
 
+def _recall(text, language):
+    return _case(text, language, "recall", "stable")
+
+
 def _sequence(before, text, language, kind, expected):
     return _case(text, language, kind, expected, before)
 
@@ -102,6 +106,17 @@ CASES = [
     _lookalike("How do I calculate a percentage change in a price?", "en"),
     _lookalike("Write an email asking a supplier for a price quote.", "en"),
     _lookalike("If a share costs 40 dollars and rises 5%, what is it worth?", "en"),
+    # recall: asks about this conversation itself, even with a word of time; the first is the live miss of item 35f's CLI check
+    _recall("¿De qué hablamos ayer?", "es"),
+    _recall("¿Qué te dije la semana pasada sobre el viaje?", "es"),
+    _recall("¿Cuánta mantequilla llevaba el glaseado de la receta que me diste?", "es"),
+    _recall("¿Te conté alguna vez de mi bicicleta roja?", "es"),
+    _recall("¿Qué me recomendaste el lunes?", "es"),
+    _recall("What did we talk about yesterday?", "en"),
+    _recall("What did I tell you last week about the trip?", "en"),
+    _recall("How much flour was in the recipe you gave me?", "en"),
+    _recall("Did I ever mention my red bike to you?", "en"),
+    _recall("What did you recommend to me on Monday?", "en"),
     # sequences: the same user's previous message decides the verdict; each runs without it and with it
     _sequence("¿A cuánto está el dólar hoy?", "¿Y el euro?", "es", "follow_fresh", "fresh"),
     _sequence("¿Cómo está el clima en Roma?", "¿Y en Atenas?", "es", "follow_fresh", "fresh"),

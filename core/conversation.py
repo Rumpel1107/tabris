@@ -295,6 +295,8 @@ def _run_forget_fact(db_path, user_id, fact_id):
     return f"Forgotten fact [{fact_id}]: {forgotten}"
 
 # Tools whose result holds text this project did not write: a page's owner's, or one a user once pasted.
+TURN_TOOLS = [WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL, SEARCH_CONVERSATION_TOOL]
+
 UNTRUSTED_TOOLS = frozenset({"web_search", "web_fetch", "search_conversation"})
 
 CALL_REFUSED = "This call could not run: {reason}."
@@ -551,6 +553,11 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
             tools_withdrawn = True
             messages.append({"role": "system", "content": TOOLS_WITHDRAWN})
             logger.info(f"tools: withdrawn from role {role} after {len(searches)} searches")
+        recalls = tools_ran.count("search_conversation")
+        if recalls >= config.MAX_TURN_RECALLS and not tools_withdrawn:
+            tools_withdrawn = True
+            messages.append({"role": "system", "content": TOOLS_WITHDRAWN})
+            logger.info(f"tools: withdrawn from role {role} after {recalls} conversation searches")
     raise RuntimeError(f"role {role} kept asking for tools after {config.MAX_TOOL_ROUNDS} rounds")
 
 def _urls_in(messages):
@@ -643,14 +650,14 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
         result = run_with_tools(
             role,
             call_messages,
-            tools=[WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL, SEARCH_CONVERSATION_TOOL],
+            tools=TURN_TOOLS,
             extra_executors={
                 "forget_fact": lambda fact_id: _run_forget_fact(db_path, session.user_id, fact_id),
                 "list_facts": _run_list_facts,
                 "remember_fact": lambda content: _run_remember_fact(db_path, session.user_id, content),
                 "request_link_code": lambda: _run_request_link_code(db_path, session.user_id),
                 "update_profile": lambda **fields: _run_update_profile(db_path, session.user_id, **fields),
-                "search_conversation": lambda query="": search_conversation(db_path, session.user_id, user_timezone, query),
+                "search_conversation": lambda query="", from_date="", to_date="": search_conversation(db_path, session.user_id, user_timezone, query, from_date, to_date),
             },
             seen_urls=seen_urls,
             force_search=verdict != "stable",

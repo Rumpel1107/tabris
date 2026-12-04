@@ -9,17 +9,24 @@ in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent deta
 ## [Unreleased]
 
 ### Added
+- Tabris searches its earlier conversation with you by words or by date — your messages and its replies, within the days it keeps — and answers from a message no longer in its view; the search tool's result is read as data. A question about what you talked about, even one naming a day, no longer sets off a web search.
+
+### Changed
+- New model chains (item 60): images read by `openai/gpt-6-luna` first, since `openai/gpt-5-nano` retires on 2026-12-11; `openai/gpt-oss-120b` leaves every role, having obeyed instructions injected in content it read; `code` starts with `openai/gpt-6-luna`, then `deepseek/deepseek-v4.1-flash-1017`, `z-ai/glm-5.3` and `deepseek:deepseek-chat`; `general` falls back to `tencent/hy4-flash`, then `z-ai/glm-5.3`; `memory` falls back to `openai/gpt-6-luna`.
+- Calls through OpenRouter refuse providers that store or train on messages and endpoints below fp8, and try the cheapest remaining endpoint first.
+- Tabris refuses to start when the system's time zone tables (`tzdata`) cannot be read, instead of asking every new person for their city forever.
+
+### Fixed
+- A time zone outside a recognised country named in the city line is treated as ambiguous at sign-up and when changing the profile; unreadable system time zone tables also ask the person again.
+
+## [v0.2.6] — 2026-12-01
+
+### Added
 - `tools/remote.sh` deploys a tag from the workbench over SSH: `TABRIS_DEPLOY_HOST=<ssh host> tools/remote.sh <tag>`.
-- Tabris searches its earlier conversation with you by words — your messages and its replies, within the days it keeps — and answers from a message no longer in its view; the search tool's result is read as data.
 
 ### Changed
 - The deploy script checks the host against `TABRIS_PRODUCTION_HOST` in the keys file instead of a name written in it; add that line to `/opt/tabris/tabris.env` by hand before deploying this version, or the deploy is refused.
 - The models each role and transcription call are read from `models.toml` at start; Tabris refuses to start when that file is missing or incomplete.
-- New model chains (item 60): images read by `openai/gpt-6-luna` first, since `openai/gpt-5-nano` retires on 2026-12-11; `openai/gpt-oss-120b` leaves every role, having obeyed instructions injected in content it read; `code` starts with `deepseek/deepseek-v4.1-flash-1017`, then `z-ai/glm-5.3`; `general` falls back to `tencent/hy4-flash`, then `z-ai/glm-5.3`; `memory` falls back to `openai/gpt-6-luna`.
-- Calls through OpenRouter refuse providers that store or train on messages and endpoints below fp8, and try the cheapest remaining endpoint first.
-
-### Fixed
-- A time zone outside a recognised country named in the city line is treated as ambiguous at sign-up and when changing the profile; unreadable system time zone tables also ask the person again.
 
 ### Removed
 - `bytedance-seed/seed-1.6-flash`, the image role's third model, gone from OpenRouter's catalog; images keep two models, and a turn fails once both are unavailable.

@@ -12,6 +12,7 @@ from core.onboarding import advance_onboarding
 from core.prompt import history_entry, load_persona
 from core.session import get_or_create_session
 from core.version import describe
+from core.zones import require_zone_tables
 
 
 # --- Channel identity ---
@@ -86,4 +87,5 @@ if __name__ == "__main__":
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
     )
     logging.getLogger(__name__).info("starting Tabris %s on the command line", describe(config.BASE_DIR))
+    require_zone_tables()
     chat()

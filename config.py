@@ -138,6 +138,7 @@ HISTORY_MESSAGE_MAX_CHARS = 10000   # one older message's share of that window w
 PROVIDER_TIMEOUT = 15   # seconds to wait for a provider before giving up and trying the next fallback
 MAX_TOOL_ROUNDS = 10       # safety net: give up if a turn keeps asking for tools instead of answering
 MAX_TURN_SEARCHES = 4      # web searches a turn runs before the tools are withdrawn and the model answers with what it has (DEF-22)
+MAX_TURN_RECALLS = 4       # the same bound for searches of the stored conversation
 MAX_LINK_CORRECTIONS = 2   # times an answer goes back to the model to justify or replace an address, before the net downstream cuts it
 MESSAGE_MAX_CHARS = 4000   # reject incoming user messages longer than this (channel-agnostic guard)
 RECALL_MAX_RESULTS = 5     # stored messages one conversation search returns, newest first (35f)

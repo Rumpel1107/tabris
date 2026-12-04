@@ -7,6 +7,7 @@ import logging
 from core.conversation import choose_role, safe_handle_turn, undo_last_turn
 from core.db import find_user_by_key, get_messages, init_db
 from core.images import ImageRefused, log_refusal, prepare_image
+from core.zones import require_zone_tables
 from core.onboarding import advance_onboarding
 from core.prompt import history_entry, load_persona
 from core.session import get_or_create_session
@@ -163,6 +164,7 @@ if __name__ == "__main__":
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
     )
     logger.info("starting Tabris %s on discord", describe(config.BASE_DIR))
+    require_zone_tables()
     db_path = config.DB_PATH
     sessions = {}
     persona = load_persona()

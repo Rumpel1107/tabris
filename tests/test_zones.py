@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import pytest
 
 from hypothesis import assume, given, strategies as st
@@ -141,6 +142,41 @@ def test_load_zone_tables_reads_the_three_files(tmp_path):
     assert [tables.countries[n] for n in ("ecuador", "reino unido", "united kingdom")] == ["EC", "GB", "GB"]
     assert "Europe/London" in tables.zones["JE"]
     assert "America/Guayaquil" in tables.zones["EC"]
+
+
+def test_tabris_refuses_to_start_without_the_zone_tables():
+    from core import zones
+    zones.zone_tables.cache_clear()
+    try:
+        with patch("core.zones.load_zone_tables", return_value=None), pytest.raises(zones.ZoneTablesMissing):
+            zones.require_zone_tables()
+    finally:
+        zones.zone_tables.cache_clear()
+    assert zones.require_zone_tables() is zones.zone_tables()
+
+
+@pytest.mark.parametrize("entry", ["channels/cli.py", "channels/discord_ch.py"])
+def test_guard_every_channel_checks_the_zone_tables_before_it_serves(entry):
+    source = open(os.path.join(os.path.dirname(__file__), "..", entry), encoding="utf-8").read()
+    start = source.index('if __name__ == "__main__":')
+    assert "require_zone_tables()" in source[start:]
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_an_old_name_of_a_zone_fits_its_country_only(tmp_path, links):
+    from core.zones import fits_country, load_zone_tables
+    (tmp_path / "iso3166.tab").write_text("UA\tUkraine\nIN\tIndia\n", encoding="utf-8")
+    (tmp_path / "zone.tab").write_text("UA\t+5026+03031\tEurope/Kyiv\n", encoding="utf-8")
+    (tmp_path / "zone1970.tab").write_text("IN\t+2232+08822\tAsia/Kolkata\n", encoding="utf-8")
+    if links:
+        (tmp_path / "tzdata.zi").write_text("Z Europe/Kyiv 2 - EET\nL Europe/Kyiv Europe/Kiev\nL Asia/Kolkata Asia/Calcutta\nL Nowhere/Zone Old/Name\n", encoding="utf-8")
+    tables = load_zone_tables([str(tmp_path)])
+
+    assert fits_country("Kyiv, Ukraine", "Europe/Kyiv", tables)
+    assert fits_country("Kiev, Ukraine", "Europe/Kiev", tables) is links
+    assert fits_country("Kolkata, India", "Asia/Calcutta", tables) is links
+    assert not fits_country("Kyiv, Ukraine", "Asia/Calcutta", tables)
+    assert not fits_country("Mumbai, India", "Europe/Kiev", tables)
 
 
 @pytest.mark.parametrize("present", [[], ["iso3166.tab"], ["iso3166.tab", "zone.tab"]])

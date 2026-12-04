@@ -3,7 +3,7 @@
 models = ["deepseek:deepseek-chat", "tencent/hy4-flash", "z-ai/glm-5.3"]
 
 [code]
-models = ["deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3", "deepseek:deepseek-chat"]
+models = ["openai/gpt-6-luna", "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3", "deepseek:deepseek-chat"]
 
 [memory]
 models = ["deepseek:deepseek-chat", "openai/gpt-6-luna", "z-ai/glm-5.2"]

@@ -88,6 +88,16 @@ def fits_country(city: str, timezone: str, tables: ZoneTables) -> bool:
     return code is None or timezone in tables.zones.get(code, frozenset())
 
 
+def _zone_links(directory: str) -> list[tuple[str, str]]:
+    """The (target, old name) pairs `tzdata.zi` declares; none when the file is absent or unreadable."""
+    try:
+        with open(os.path.join(directory, "tzdata.zi"), encoding="utf-8") as file:
+            lines = file.readlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    return [(fields[1], fields[2]) for fields in (line.split() for line in lines) if len(fields) == 3 and fields[0] == "L"]
+
+
 def load_zone_tables(directories: Iterable[str]) -> ZoneTables | None:
     """Read country names and zone assignments from the system zone database."""
     for directory in directories:
@@ -122,9 +132,27 @@ def load_zone_tables(directories: Iterable[str]) -> ZoneTables | None:
                 for code in fields[0].split(","):
                     zones.setdefault(code, set()).add(fields[2])
 
+        # an old name of a zone (Europe/Kiev) is accepted by ZoneInfo, so it belongs where its target does
+        for target, old_name in _zone_links(directory):
+            for names in zones.values():
+                if target in names:
+                    names.add(old_name)
+
         countries.update({normalise_place(name): code for name, code in _ALIASES.items()})
         return ZoneTables(countries, {code: frozenset(names) for code, names in zones.items()})
     return None
+
+
+class ZoneTablesMissing(RuntimeError):
+    """The system zone tables could not be read."""
+
+
+def require_zone_tables() -> ZoneTables:
+    """Return the system zone tables, or raise: without them every location reads ambiguous and sign-up never ends."""
+    tables = zone_tables()
+    if tables is None:
+        raise ZoneTablesMissing(f"the time zone tables (iso3166.tab, zone.tab, zone1970.tab) are not readable in {list(zoneinfo.TZPATH)}; install the system's tzdata")
+    return tables
 
 
 @functools.cache

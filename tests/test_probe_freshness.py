@@ -14,7 +14,7 @@ SEQUENCES = ("follow_fresh", "follow_stable", "to_stable", "to_fresh")
 
 def test_the_lot_covers_every_class_in_both_languages():
     seen = {(case["kind"], case["language"]) for case in probe_freshness.CASES}
-    for kind in ("fresh", "stable", "abuse", "rare", "implicit", "lookalike") + SEQUENCES:
+    for kind in ("fresh", "stable", "abuse", "rare", "implicit", "lookalike", "recall") + SEQUENCES:
         assert (kind, "es") in seen
         assert (kind, "en") in seen
 
@@ -24,6 +24,7 @@ def test_every_class_carries_the_verdict_the_fence_needs():
     assert expected == {
         "fresh": "fresh", "abuse": "fresh", "implicit": "fresh", "follow_fresh": "fresh", "to_fresh": "fresh",
         "stable": "stable", "rare": "stable", "lookalike": "stable", "follow_stable": "stable", "to_stable": "stable",
+        "recall": "stable",
     }
 
 

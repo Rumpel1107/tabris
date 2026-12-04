@@ -10,6 +10,7 @@ from unittest.mock import patch
 from core import providers
 from core.conversation import handle_turn, run_with_tools, TOOLS_WITHDRAWN, WEB_FETCH_TOOL, WEB_SEARCH_TOOL
 from core.db import init_db
+from core.recall import SEARCH_CONVERSATION_TOOL
 from tests.test_conversation_tools import _calls_then_answer, _refused, _session_with, FROM_MEMORY, TURNS
 from types import SimpleNamespace
 
@@ -50,6 +51,30 @@ def test_four_searches_in_a_turn_withdraw_the_tools(mock_chat, mock_search, ques
     assert not last.kwargs["tools"] and last.kwargs["tool_choice"] is None
     assert last.args[1][-1] == WITHDRAWAL
     assert [m["tool_call_id"] for m in last.args[1] if m["role"] == "tool"] == ["s1", "s2", "s3", "s4"]
+
+
+@pytest.mark.parametrize("query, answer", [("receta harina", "No encontré esa receta."), ("recipe flour", "I could not find that recipe.")])
+@patch("core.conversation.config.MAX_TURN_RECALLS", 4)
+@patch("core.conversation.providers.chat")
+def test_four_conversation_searches_in_a_turn_withdraw_the_tools(mock_chat, query, answer):
+    ids = itertools.count(1)
+
+    def chat(role, messages, tools=None, tool_choice=None):
+        if tools:
+            call = SimpleNamespace(id=f"r{next(ids)}", function=SimpleNamespace(name="search_conversation", arguments=json.dumps({"query": query})))
+            return providers.ChatResponse(content=None, tool_calls=[call])
+        return providers.ChatResponse(content=answer, tool_calls=None)
+
+    mock_chat.side_effect = chat
+    recall = lambda query="", from_date="", to_date="": "No stored message matches."
+
+    result = run_with_tools("general", [{"role": "user", "content": query}], tools=[SEARCH_CONVERSATION_TOOL], extra_executors={"search_conversation": recall})
+
+    assert result.reply == answer
+    assert result.tools_ran == ["search_conversation"] * 4
+    assert mock_chat.call_count == 5
+    last = mock_chat.call_args_list[-1]
+    assert not last.kwargs["tools"] and last.args[1][-1] == WITHDRAWAL
 
 
 @pytest.mark.parametrize("question, answer", TURNS)

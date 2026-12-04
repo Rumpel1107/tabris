@@ -1,0 +1,54 @@
+# Registro de cambios
+
+Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
+
+## [Unreleased]
+
+### Agregado
+- Tabris busca en la conversación que tuvo contigo, por palabras o por fecha —tus mensajes y sus respuestas, dentro de los días que guarda— y responde a partir de un mensaje que ya no tiene a la vista; lo que devuelve la búsqueda se lee como dato. Una pregunta sobre lo que hablaron, aunque nombre un día, ya no dispara una búsqueda en internet.
+
+### Cambiado
+- Nuevas cadenas de modelos (item 60): las imágenes las lee primero `openai/gpt-6-luna`, porque `openai/gpt-5-nano` se retira el 2026-12-11; `openai/gpt-oss-120b` sale de todos los roles, por haber obedecido instrucciones inyectadas en el contenido que leía; `code` empieza por `openai/gpt-6-luna`, luego `deepseek/deepseek-v4.1-flash-1017`, `z-ai/glm-5.3` y `deepseek:deepseek-chat`; `general` pasa a `tencent/hy4-flash` y luego a `z-ai/glm-5.3` cuando falla el primero; `memory` pasa a `openai/gpt-6-luna`.
+- Las llamadas a través de OpenRouter rechazan a los proveedores que guardan los mensajes o entrenan con ellos y a los que sirven por debajo de fp8, y prueban primero el más barato de los que quedan.
+- Tabris no arranca si no puede leer las tablas de zonas horarias del sistema (`tzdata`), en lugar de pedirle la ciudad para siempre a cada persona nueva.
+
+### Corregido
+- Una zona horaria que no pertenece al país nombrado en la línea de la ciudad se trata como ambigua, al registrarse y al cambiar el perfil; si las tablas de zonas horarias del sistema no se pueden leer, también se vuelve a preguntar.
+
+## [v0.2.6] — 2026-12-01
+
+### Agregado
+- `tools/remote.sh` despliega una etiqueta desde la estación de trabajo por SSH: `TABRIS_DEPLOY_HOST=<host ssh> tools/remote.sh <etiqueta>`.
+
+### Cambiado
+- El script de despliegue compara el servidor con `TABRIS_PRODUCTION_HOST` del archivo de claves, en lugar de un nombre escrito en el script; esa línea se agrega a mano en `/opt/tabris/tabris.env` antes de desplegar esta versión, o el despliegue se rechaza.
+- Los modelos de cada rol y de la transcripción se leen de `models.toml` al arrancar; Tabris no arranca si ese archivo falta o está incompleto.
+
+### Quitado
+- `bytedance-seed/seed-1.6-flash`, el tercer modelo del rol de imágenes, desapareció del catálogo de OpenRouter; las imágenes quedan con dos modelos, y un turno falla cuando ninguno de los dos está disponible.
+
+## [v0.2.5] — 2026-11-29
+
+### Cambiado
+- La copia de seguridad diaria también deja sus copias en `/srv/backups/tabris`, accesible solo para la cuenta que las saca del servidor; la unidad se reinstala a mano una vez, porque `deploy.sh` no instala unidades.
+
+### Corregido
+- Una foto de más de 5 MB enviada por Discord se reduce en lugar de rechazarse, hasta los 10 MB de Discord; un archivo que no es una imagen legible recibe su propia respuesta; cada rechazo queda en el registro con su motivo, tamaño y tipo declarado.
+
+## [v0.2.4] — 2026-11-28
+
+### Cambiado
+- Un mensaje largo ya no saca de la vista de Tabris el resto de la conversación reciente: un mensaje anterior se envía al modelo con sus primeros 10.000 caracteres, marcado como cortado, mientras que la última respuesta de Tabris se envía entera. Lo guardado nunca se corta.
+
+### Corregido
+- Un turno que sigue buscando ahora responde después de cuatro búsquedas con lo que encontró, y dice en una frase lo que no pudo encontrar (DEF-22). Un turno que sigue leyendo páginas, o llamando a cualquier otra herramienta, también recibe una respuesta en su última ronda en lugar de "ocurrió un error".
+- La marca que le dice al modelo que un mensaje anterior fue cortado nunca aparece en una respuesta: se quita antes de guardar o enviar la respuesta. Un enlace que estaba en la parte cortada de un mensaje anterior sigue contando como uno que la conversación ya tenía.
+
+## [v0.2.3] — 2026-11-28
+
+### Corregido
+- Un mensaje con una imagen ya no termina en "ocurrió un error" cuando el modelo pide una búsqueda con un argumento que la búsqueda no acepta: el argumento sobrante se descarta y la búsqueda se hace. Una llamada a una herramienta que no puede ejecutarse vuelve al modelo para que la corrija (DEF-20).
+- Un modelo que pide dos veces en un turno una llamada a una herramienta que no puede ejecutarse pierde las herramientas en ese turno y responde con lo que tiene, diciendo lo que no pudo consultar, en lugar de que el turno termine en "ocurrió un error" (DEF-20). Cuando la pregunta pedía un valor que puede haber cambiado, como una tasa o un precio, se le pide una vez más que responda sin ese valor; si la respuesta vuelve igual, se muestra el aviso habitual de que el valor no pudo comprobarse (DEF-20).
+- Una frase interna sobre una llamada a una herramienta que no pudo ejecutarse ya no aparece en una respuesta: se quita antes de guardar o enviar la respuesta (DEF-20).
+- Cuando ningún modelo deja algo que mostrar, la respuesta es "No pude responder esta vez. Inténtalo de nuevo." en lugar de "Ocurrió un error", y el turno no deja nada en el historial (DEF-21). Si el turno ya había hecho algo, como guardar un dato, la respuesta lo dice después de esa frase (DEF-21).
+- Cuando un modelo responde sin nada, Tabris pasa al siguiente modelo, que escribe la respuesta a partir de las búsquedas ya hechas, en lugar de mostrar el mensaje de error (DEF-21).

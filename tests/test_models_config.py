@@ -9,7 +9,7 @@ import config
 ROLES = ("general", "code", "memory", "vision", "router")
 FIXTURE = {
     "general": [("deepseek", "deepseek-chat"), ("openrouter", "tencent/hy4-flash"), ("openrouter", "z-ai/glm-5.3")],
-    "code": [("openrouter", "deepseek/deepseek-v4.1-flash-1017"), ("openrouter", "z-ai/glm-5.3"), ("deepseek", "deepseek-chat")],
+    "code": [("openrouter", "openai/gpt-6-luna"), ("openrouter", "deepseek/deepseek-v4.1-flash-1017"), ("openrouter", "z-ai/glm-5.3"), ("deepseek", "deepseek-chat")],
     "memory": [("deepseek", "deepseek-chat"), ("openrouter", "openai/gpt-6-luna"), ("openrouter", "z-ai/glm-5.2")],
     "vision": [("openrouter", "openai/gpt-6-luna"), ("openrouter", "z-ai/glm-5.3-flash")],
     "router": [("groq", "openai/gpt-oss-20b"), ("gemini", "gemini-3.5-flash-lite"), ("deepseek", "deepseek-chat")],
