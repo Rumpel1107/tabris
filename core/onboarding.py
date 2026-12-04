@@ -77,6 +77,9 @@ def parse_location(response: str, text: str) -> ResolvedLocation | None:
     tables = zones.zone_tables()
     if tables is None:
         return ResolvedLocation(city=city, timezone="", ambiguous=True)
+    if zones.country_code(city, tables) is None:
+        logger.warning("location: the city line names no recognised country")
+        return ResolvedLocation(city=city, timezone="", ambiguous=True)
     if not zones.fits_country(city, timezone, tables):
         logger.warning("location: the time zone does not belong to the country named")
         return ResolvedLocation(city=city, timezone="", ambiguous=True)
@@ -186,9 +189,10 @@ def advance_onboarding(session, user_input: str, db_path: str) -> str:
         if resolved is None:
             return msg("service_unavailable", session.language, agent=config.AGENT_NAME)
         if resolved.ambiguous:
-            # stored without a time zone, the account would fail every turn after it
+            # stored without a time zone, the account would fail every turn after it;
+            # worded unlike the two questions before it, so the same answer is not invited again
             session.onboarding_step = "location"
-            return msg("ask_location", session.language, agent=config.AGENT_NAME)
+            return msg("ask_location_retry", session.language, agent=config.AGENT_NAME)
         return _read_back(session, resolved)
 
     if session.onboarding_step == "amend_name":

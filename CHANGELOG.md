@@ -8,6 +8,8 @@ in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent deta
 
 ## [Unreleased]
 
+## [v0.2.7] — 2026-12-04
+
 ### Added
 - Tabris searches its earlier conversation with you by words or by date — your messages and its replies, within the days it keeps — and answers from a message no longer in its view; the search tool's result is read as data. A question about what you talked about, even one naming a day, no longer sets off a web search.
 
@@ -17,7 +19,7 @@ in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent deta
 - Tabris refuses to start when the system's time zone tables (`tzdata`) cannot be read, instead of asking every new person for their city forever.
 
 ### Fixed
-- A time zone outside a recognised country named in the city line is treated as ambiguous at sign-up and when changing the profile; unreadable system time zone tables also ask the person again.
+- A city is stored only with a recognised country and a time zone of that country, at sign-up and when changing the profile; otherwise Tabris asks for the country (and the state or province where the country has several time zones), and if that answer is still not enough it asks for city, region and country together, in other words, instead of repeating the first question. Unreadable system time zone tables also ask the person again.
 
 ## [v0.2.6] — 2026-12-01
 

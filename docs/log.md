@@ -8,6 +8,10 @@
 > whoever runs Tabris (`CHANGELOG.md`). Why a decision was taken is `docs/decisions.md`; what is
 > pending is `docs/roadmap.md`.
 
+## 2026-12-04 — A city line without a recognised country is ambiguous
+
+**Owner, A**, with one condition: the question after it must not repeat the first, or the same answer comes back and onboarding loops. `fits_country` now requires a recognised country; `parse_location` logs the two reasons apart. `ask_location_clarify` asks for the country (and the state or province where the country has several zones); a clarification still ambiguous gets `ask_location_retry`, city, region and country in one message with an example, not `ask_location` again. `update_profile`'s refusal asks for the country the same way. Tests red first; suite 1068. **CLI check** (development data outside the repository): "Vivo en Kansas City" → country asked → "En Missouri" → Kansas City, Missouri, United States, America/Chicago; "I live in Springfield" → "no idea" → retry message → stored America/Chicago. Not changed, needing a probe first: the location prompt and `update_profile`'s city description. **Owner:** the release is `0.2.7`, not `0.3.0`: these changes are not new functions in the owner's reading as new functions, though CONTRIBUTING's rule would read the conversation search as a tool. `/security-review` over `origin/main` to the tree: no finding. **Next:** deploy `v0.2.7` before 2026-12-11, then the live check on Discord.
+
 ## 2026-12-04 — Version 0.3.0 reviewed: security review clean, outside review of four models
 
 **`/security-review`** on the whole version, `v0.2.6` to the tree: no finding. **Outside review** (owner, B with Terra: the two default reviewers plus `glm-5.3` and `gpt-6.1-terra`), sent as one change from `v0.2.6` through a throwaway worktree reset to that tag, 504,820 characters, contracts the Goal's page and the roadmap; 0.42 USD (Terra 0.18, `glm-5.3` 0.17, `minimax-m3.1-flash` 0.05, `glm-5.3-flash` 0.02); month 3.17 of 15. 25 findings, several shared.

@@ -4,6 +4,8 @@ Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y l
 
 ## [Unreleased]
 
+## [v0.2.7] — 2026-12-04
+
 ### Agregado
 - Tabris busca en la conversación que tuvo contigo, por palabras o por fecha —tus mensajes y sus respuestas, dentro de los días que guarda— y responde a partir de un mensaje que ya no tiene a la vista; lo que devuelve la búsqueda se lee como dato. Una pregunta sobre lo que hablaron, aunque nombre un día, ya no dispara una búsqueda en internet.
 
@@ -13,7 +15,7 @@ Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y l
 - Tabris no arranca si no puede leer las tablas de zonas horarias del sistema (`tzdata`), en lugar de pedirle la ciudad para siempre a cada persona nueva.
 
 ### Corregido
-- Una zona horaria que no pertenece al país nombrado en la línea de la ciudad se trata como ambigua, al registrarse y al cambiar el perfil; si las tablas de zonas horarias del sistema no se pueden leer, también se vuelve a preguntar.
+- Una ciudad se guarda solo con un país reconocido y una zona horaria de ese país, al registrarse y al cambiar el perfil; si no, Tabris pregunta el país (y el estado o la provincia cuando el país tiene varias zonas horarias), y si esa respuesta tampoco alcanza pide ciudad, región y país juntos, con otras palabras, en lugar de repetir la primera pregunta. Si las tablas de zonas horarias del sistema no se pueden leer, también se vuelve a preguntar.
 
 ## [v0.2.6] — 2026-12-01
 

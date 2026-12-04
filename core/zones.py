@@ -83,9 +83,9 @@ def country_code(city: str, tables: ZoneTables) -> str | None:
 
 
 def fits_country(city: str, timezone: str, tables: ZoneTables) -> bool:
-    """Check a zone against the country named at the end of a city line."""
+    """Check a zone against the country named at the end of a city line; no recognised country, no fit."""
     code = country_code(city, tables)
-    return code is None or timezone in tables.zones.get(code, frozenset())
+    return code is not None and timezone in tables.zones.get(code, frozenset())
 
 
 def _zone_links(directory: str) -> list[tuple[str, str]]:

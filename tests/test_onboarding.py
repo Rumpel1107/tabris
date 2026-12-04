@@ -288,14 +288,15 @@ def test_ambiguous_location_reasks_and_combines_answer():
 
 
 @pytest.mark.parametrize("language, answer", [("es", "no sé"), ("en", "no idea")])
-def test_a_clarification_still_ambiguous_asks_for_the_city_again(language, answer):
+def test_a_clarification_still_ambiguous_asks_again_in_other_words(language, answer):
     session = Session(language=language, onboarding_step="location_clarify", pending_name="Oscar", pending_location="Albany")
     still_unclear = ResolvedLocation(city=f"Albany, {answer}", timezone="", ambiguous=True)
 
     with patch("core.onboarding.resolve_location", return_value=still_unclear):
         reply = advance_onboarding(session, answer, None)
 
-    assert reply == msg("ask_location", language, agent=config.AGENT_NAME)
+    assert reply == msg("ask_location_retry", language, agent=config.AGENT_NAME)
+    assert reply not in (msg(key, language, agent=config.AGENT_NAME) for key in ("ask_location", "ask_location_clarify"))
     assert session.onboarding_step == "location"
     assert (session.pending_city, session.pending_timezone) == ("", "")
 

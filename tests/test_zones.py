@@ -88,19 +88,19 @@ def test_guard_a_zone_of_the_named_country_is_stored(city, zone):
     assert (resolved.ambiguous, resolved.timezone) == (False, zone)
 
 
-@pytest.mark.parametrize("reply, zone", [
-    ("City: Kansas City\nTimezone: America/Chicago", "America/Chicago"),
-    ("City: Chicago, Illinois\nTimezone: Europe/London", "Europe/London"),
-    ("City: Cuenca, Azuay\nTimezone: America/Guayaquil", "America/Guayaquil"),
-    ("City: Springfield, Narnia\nTimezone: America/Chicago", "America/Chicago"),
-    ("City: Ciudad, Tierra Media\nTimezone: America/Guayaquil", "America/Guayaquil"),
+@pytest.mark.parametrize("reply", [
+    "City: Kansas City\nTimezone: America/Chicago",
+    "City: Chicago, Illinois\nTimezone: Europe/London",
+    "City: Cuenca, Azuay\nTimezone: America/Guayaquil",
+    "City: Springfield, Narnia\nTimezone: America/Chicago",
+    "City: Ciudad, Tierra Media\nTimezone: America/Guayaquil",
 ])
-def test_guard_a_city_line_without_a_known_country_keeps_its_zone(reply, zone):
+def test_a_city_line_without_a_known_country_is_ambiguous(reply):
     from core.onboarding import resolve_location
     with patch("core.onboarding.providers.chat", return_value=_reply(reply)):
         resolved = resolve_location("any text")
 
-    assert (resolved.ambiguous, resolved.timezone) == (False, zone)
+    assert (resolved.ambiguous, resolved.timezone) == (True, "")
 
 
 @pytest.mark.parametrize("reply", [
@@ -221,10 +221,10 @@ def test_rule_a_zone_fits_only_the_country_named(city, name, cases, pad):
 
 
 @given(city=st.text(), timezone=st.text())
-def test_rule_without_a_known_country_any_zone_fits(city, timezone):
+def test_rule_without_a_known_country_no_zone_fits(city, timezone):
     from core.zones import fits_country, normalise_place
     tables = _small_tables()
     parts = [p.strip() for p in city.split(",") if p.strip()]
     assume(not parts or normalise_place(parts[-1]) not in tables.countries)
 
-    assert fits_country(city, timezone, tables) is True
+    assert fits_country(city, timezone, tables) is False
