@@ -120,3 +120,4 @@ Real against estimated: [filled at the close]
 
 - [ ] The owner used it end to end
 - **Version decided, 2026-12-04 (owner):** the release is `0.2.7`, not `0.3.0` — the owner does not count this version's changes as new functions. The country check closed (A, `docs/log.md`).
+- **Closed, 2026-12-05 (owner).** `v0.2.7` in service on Discord (`starting Tabris v0.2.7 on discord`, service active, no error in the journal); the owner closed the item without the live Discord check.

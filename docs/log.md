@@ -8,6 +8,10 @@
 > whoever runs Tabris (`CHANGELOG.md`). Why a decision was taken is `docs/decisions.md`; what is
 > pending is `docs/roadmap.md`.
 
+## 2026-12-05 — v0.2.7 in service; items 60, 35f and 62 closed
+
+Deployed by the owner with `tools/remote.sh v0.2.7`; the journal reads `starting Tabris v0.2.7 on discord`, the service active, no error or traceback in the half hour after. **Owner:** the three items closed now, the live check on Discord not run — a normal reply, "¿de qué hablamos ayer?" and an image read by `gpt-6-luna` before `gpt-5-nano` retires on 2026-12-11 stay unproved in service; a failure there is a defect row. Removed from the roadmap, the order renumbered. **Next:** item 39c, the first of stage 1.
+
 ## 2026-12-04 — A city line without a recognised country is ambiguous
 
 **Owner, A**, with one condition: the question after it must not repeat the first, or the same answer comes back and onboarding loops. `fits_country` now requires a recognised country; `parse_location` logs the two reasons apart. `ask_location_clarify` asks for the country (and the state or province where the country has several zones); a clarification still ambiguous gets `ask_location_retry`, city, region and country in one message with an example, not `ask_location` again. `update_profile`'s refusal asks for the country the same way. Tests red first; suite 1068. **CLI check** (development data outside the repository): "Vivo en Kansas City" → country asked → "En Missouri" → Kansas City, Missouri, United States, America/Chicago; "I live in Springfield" → "no idea" → retry message → stored America/Chicago. Not changed, needing a probe first: the location prompt and `update_profile`'s city description. **Owner:** the release is `0.2.7`, not `0.3.0`: these changes are not new functions in the owner's reading as new functions, though CONTRIBUTING's rule would read the conversation search as a tool. `/security-review` over `origin/main` to the tree: no finding. **Next:** deploy `v0.2.7` before 2026-12-11, then the live check on Discord.
