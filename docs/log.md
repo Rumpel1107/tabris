@@ -8,9 +8,13 @@
 > whoever runs Tabris (`CHANGELOG.md`). Why a decision was taken is `docs/decisions.md`; what is
 > pending is `docs/roadmap.md`.
 
+## 2026-12-05 — Item 39c closed: answered by December's monthly review
+
+Tier Exploration, Framing only. Read first: the method's review of 2026-12 had already run what the item waited for — the owner's blind ranking of `general` (`deepseek-chat` third, 17 of 33, behind `gpt-oss-120b` 21.5 and `glm-5.3` 21), the `memory` trial and the injection trial — and item 60 applied it, `deepseek-chat` first in both roles. **Owner, A:** closed, D22; evaluating the rosters again is the monthly review's, D20 superseded. *Rejected: B, the command inside Tabris; C, `glm-5.3` as `general`'s primary at about 6.5 times the cost.* The session first said the close hook clears `~/.cache`; read in `scratch_clean.py`, it clears `/tmp/claude-<uid>` only, so the harness stays where it is. **Next:** item 35v.
+
 ## 2026-12-05 — v0.2.7 in service; items 60, 35f and 62 closed
 
-Deployed by the owner with `tools/remote.sh v0.2.7`; the journal reads `starting Tabris v0.2.7 on discord`, the service active, no error or traceback in the half hour after. **Owner:** the three items closed now, the live check on Discord not run — a normal reply, "¿de qué hablamos ayer?" and an image read by `gpt-6-luna` before `gpt-5-nano` retires on 2026-12-11 stay unproved in service; a failure there is a defect row. Removed from the roadmap, the order renumbered. **Next:** item 39c, the first of stage 1.
+Deployed by the owner with `tools/remote.sh v0.2.7`; the journal reads `starting Tabris v0.2.7 on discord`, the service active, no error or traceback in the half hour after. **Owner:** the three items closed now, the live check on Discord not run — a normal reply and "¿de qué hablamos ayer?" stay unproved in service; a failure there is a defect row. The same day the owner sent an image on Discord: read well, so `vision`'s new chain answers in service before `gpt-5-nano` retires on 2026-12-11. Removed from the roadmap, the order renumbered. **Next:** item 39c, the first of stage 1.
 
 ## 2026-12-04 — A city line without a recognised country is ambiguous
 
