@@ -8,9 +8,17 @@
 > whoever runs Tabris (`CHANGELOG.md`). Why a decision was taken is `docs/decisions.md`; what is
 > pending is `docs/roadmap.md`.
 
+## 2026-12-06 — Item 35g's Framing closed: short facts, retired only on contradiction
+
+**Owner, C:** A now — short facts in today's database, a fact retired only by one that contradicts it, with a link, a date and the message — and a graph memory kept under D14's trigger rather than tried now; D24, `docs/35g/framing.md`. The owner still feels a graph could help, so the probe counts the cases a relation between facts would have answered. The graph was not added to the workspace's `ideas.md` as option C said: D14 already queues it with its trigger, and one source is kept. **Next:** item 35g as a Feature, its Goal's page.
+
+## 2026-12-05 — Item 35g opened: Framing, research read, one question open
+
+Exploration first. Read: a retired fact stays in the database (`is_active = 0`); what is lost is what the model sees, since `analyze_memory` asks for one merged wording. Others: Mem0 adds only since 2026-04 (contradictions pile up); Graphiti invalidates with a date and the episode that did it; Letta edits by exact span and keeps full rewrites for a background agent — https://pypi.org/project/mem0ai/2.0.0/, https://help.getzep.com/facts, https://docs.letta.com/guides/agents/base-tools. **Open, asked first next session:** A — retire only on contradiction, keeping the link, add otherwise, in today's database (recommended); B — also try a graph memory; C — another. No Framing document until answered.
+
 ## 2026-12-05 — Item 35v closed without building
 
-Tier Exploration, Framing only, no document written. Research (read 2026-12-05): systems that let a model decide what to keep — ChatGPT's saved memories, Mem0, Tabris's own distillation — are the ones sources find worst at telling what will matter; *Generative Agents* keeps everything and scores importance 1–10 at write time; life-logging tools keep typed events with fixed queries — https://arxiv.org/pdf/2304.03442, https://mem0.ai/library/agent-memory/episodic-memory, https://dev.to/crabtalk/how-ai-agents-remember-a-survey-of-persistent-memory-3m3f, https://davidwardan.github.io/building/life-os/. **Owner:** questions about what happened and when are not usual in the owner's use; there are no categories to declare; what matters is picking up an earlier topic without its context again, which the window and 35f serve within 30 days. Closed, D23; nothing queued for topics past 30 days. **Next:** item 35g.
+Exploration, no document. Research: letting a model choose what to keep (ChatGPT, Mem0, Tabris's distillation) is what sources find worst at telling what will matter; *Generative Agents* keeps all and scores importance; life-logging tools keep typed events — https://arxiv.org/pdf/2304.03442, https://dev.to/crabtalk/how-ai-agents-remember-a-survey-of-persistent-memory-3m3f. **Owner:** questions about what happened and when are not usual in the owner's use, there are no categories to declare, and picking up an earlier topic is served by the window and 35f within 30 days. Closed, D23; nothing queued past 30 days.
 
 ## 2026-12-05 — Item 39c closed: answered by December's monthly review
 
@@ -22,7 +30,7 @@ Deployed by the owner with `tools/remote.sh v0.2.7`; the journal reads `starting
 
 ## 2026-12-04 — A city line without a recognised country is ambiguous
 
-**Owner, A**, with one condition: the question after it must not repeat the first, or the same answer comes back and onboarding loops. `fits_country` now requires a recognised country; `parse_location` logs the two reasons apart. `ask_location_clarify` asks for the country (and the state or province where the country has several zones); a clarification still ambiguous gets `ask_location_retry`, city, region and country in one message with an example, not `ask_location` again. `update_profile`'s refusal asks for the country the same way. Tests red first; suite 1068. **CLI check** (development data outside the repository): "Vivo en Kansas City" → country asked → "En Missouri" → Kansas City, Missouri, United States, America/Chicago; "I live in Springfield" → "no idea" → retry message → stored America/Chicago. Not changed, needing a probe first: the location prompt and `update_profile`'s city description. **Owner:** the release is `0.2.7`, not `0.3.0`: these changes are not new functions in the owner's reading as new functions, though CONTRIBUTING's rule would read the conversation search as a tool. `/security-review` over `origin/main` to the tree: no finding. **Next:** deploy `v0.2.7` before 2026-12-11, then the live check on Discord.
+**Owner, A**, provided the question after it differs from the first, or onboarding loops on the same answer. `fits_country` requires a recognised country; `ask_location_clarify` asks for the country (and state or province where needed); a clarification still ambiguous gets `ask_location_retry`, not `ask_location`. Tests red first; suite 1068. CLI: "Kansas City" → country asked → "Missouri" → America/Chicago; "Springfield" → "no idea" → retry → stored. Not changed, needing a probe: the location prompt and `update_profile`'s city description. **Owner:** released as `0.2.7`, not `0.3.0`. `/security-review`: no finding.
 
 ## 2026-12-04 — Version 0.3.0 reviewed: security review clean, outside review of four models
 

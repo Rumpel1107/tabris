@@ -109,10 +109,10 @@ def _attach_images(messages, image_urls):
     parts += [{"type": "image_url", "image_url": {"url": url}} for url in image_urls]
     return messages[:-1] + [{**newest, "content": parts}]
 
-def should_trigger_memory(exchange_count, last_trigger_time):
+def should_trigger_memory(exchange_count, last_trigger_time, now: float | None = None):
     if exchange_count >= config.MEMORY_TRIGGER_EXCHANGES:
         return True
-    if time.time() - last_trigger_time >= config.MEMORY_TRIGGER_SECONDS:
+    if (time.time() if now is None else now) - last_trigger_time >= config.MEMORY_TRIGGER_SECONDS:
         return True
     return False
 

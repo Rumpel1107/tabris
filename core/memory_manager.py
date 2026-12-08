@@ -54,18 +54,10 @@ def filter_valid_retire_ids(retire_ids, known_facts):
     known_ids = {fact["id"] for fact in known_facts}
     return [fid for fid in retire_ids if fid in known_ids]
 
-def analyze_memory(conversation_history, db_path, user_id, language, watermark=1) -> MemoryChanges:
-    """Distill durable user facts from the conversation. Pure: reads facts, never writes."""
-    conversation_text = "\n".join(
-        f"{turn['role'].upper()}: {strip_time_stamp(turn['content'])}"
-        for turn in conversation_history[watermark:]
-        if turn["role"] == "user"
-    )
-    
-    known_facts = get_facts(db_path, user_id)
+def distillation_prompt(user_turns: list[str], known_facts: list[dict], profile: dict, language: str) -> str:
+    """Build the instruction production sends to the memory model."""
+    conversation_text = "\n".join(f"USER: {strip_time_stamp(turn)}" for turn in user_turns)
     known_text = "\n".join(f"- [{fact['id']}] {fact['content']}" for fact in known_facts)
-
-    profile = get_user(db_path, user_id) or {}
     profile_text = "\n".join(
         f"- {label}: {profile.get(column)}"
         for label, column in (("Name", "name"), ("Location", "location"),
@@ -111,16 +103,11 @@ Or if there is nothing to change:
 HAS_CHANGES: no
 
 Omit NEW_FACTS if none. Omit RETIRE_IDS if none. No explanation outside this format."""
-    
-    try:
-        raw_response = providers.chat(
-            "memory",
-            [{"role": "user", "content": analysis_prompt}]
-        ).content.strip()
-    except Exception as e:
-        logger.warning(f"analyze_memory: model call failed ({e}); no changes")
-        return MemoryChanges()
-    
+
+    return analysis_prompt
+
+def screen_changes(raw_response: str, known_facts: list[dict], user_id: int) -> MemoryChanges:
+    """Validate a memory model response against the facts shown to it."""
     has_changes, new_facts, retire_ids, error = parse_facts_response(raw_response)
     if error:
         logger.warning(f"analyze_memory: malformed response ({error}); no changes")
@@ -148,6 +135,27 @@ Omit NEW_FACTS if none. Omit RETIRE_IDS if none. No explanation outside this for
         new_facts=new_facts,
         retire_ids=filtered_retire_ids,
     )
+
+def analyze_memory(conversation_history, db_path, user_id, language, watermark=1) -> MemoryChanges:
+    """Distill durable user facts from the conversation. Pure: reads facts, never writes."""
+    user_turns = [
+        turn["content"]
+        for turn in conversation_history[watermark:]
+        if turn["role"] == "user"
+    ]
+    known_facts = get_facts(db_path, user_id)
+    profile = get_user(db_path, user_id) or {}
+    analysis_prompt = distillation_prompt(user_turns, known_facts, profile, language)
+
+    try:
+        raw_response = providers.chat(
+            "memory",
+            [{"role": "user", "content": analysis_prompt}]
+        ).content.strip()
+    except Exception as e:
+        logger.warning(f"analyze_memory: model call failed ({e}); no changes")
+        return MemoryChanges()
+    return screen_changes(raw_response, known_facts, user_id)
 
 def apply_memory_changes(db_path, user_id, changes: MemoryChanges) -> None:
     """Persist distilled changes: save new facts, soft-delete retired ones."""

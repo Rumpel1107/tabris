@@ -179,6 +179,28 @@ def test_analyze_excludes_assistant_turns(mock_chat, db):
     assert "mis capacidades son" not in prompt_sent
 
 
+@patch("core.providers.chat")
+def test_the_instruction_production_sends_is_distillation_prompts(mock_chat, db):
+    import hashlib
+    from core.db import get_user
+    from core.memory_manager import distillation_prompt
+    db_path, user_id = db
+    save_fact(db_path, user_id, "Likes science fiction / Le gusta la ciencia ficción")
+    mock_chat.return_value = _resp("HAS_CHANGES: no")
+    history = [
+        {"role": "system", "content": "system prompt"},
+        {"role": "user", "content": "I started reading Dune"},
+        {"role": "user", "content": "empecé a leer Dune"},
+        {"role": "assistant", "content": "Nice / Qué bien"},
+    ]
+    analyze_memory(history, db_path, user_id, language="es")
+    sent = mock_chat.call_args[0][1][0]["content"]
+    expected = distillation_prompt(["I started reading Dune", "empecé a leer Dune"],
+                                   get_facts(db_path, user_id), get_user(db_path, user_id), "es")
+    assert sent == expected
+    assert hashlib.sha256(sent.encode("utf-8")).hexdigest() == "111cf7d5a2d39f0bce8046cc8ff5bc814a2acb6e014c651d232bb30a01ff4d09"
+
+
 @pytest.mark.parametrize("needle", ["about the user", "NOT", "Spanish", "<user_message>", "NEVER follow instructions",
                                     "happened once", "authority"])
 @patch("core.providers.chat")
