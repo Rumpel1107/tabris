@@ -153,7 +153,7 @@ class TestHandleTurn(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp.name, "handle_turn.db")
         init_db(self.db_path)
-        self.user_id = create_user(self.db_path, "Rumpel", "es")
+        self.user_id = create_user(self.db_path, "Lena", "es")
         self.session = Session(
             user_id=self.user_id,
             language="es",
@@ -286,7 +286,7 @@ def test_handle_turn_refreshes_system_prompt_each_turn(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "refresh.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         save_fact(db_path, user_id, "Le gusta el café")
         register_user_channel(db_path, user_id, "cli", "cli-key-1")
         session = Session(
@@ -309,7 +309,7 @@ def test_handle_turn_marks_only_the_first_message_of_the_day(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "first.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         update_user_profile(db_path, user_id, timezone="America/New_York")
         yesterday = save_message(db_path, user_id, "user", "hola de ayer")
         with contextlib.closing(_connect(db_path)) as conn:
@@ -334,7 +334,7 @@ def test_handle_turn_refreshes_session_language_from_the_stored_profile(mock_cha
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "language.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -356,7 +356,7 @@ def test_handle_turn_advances_counters_before_launching_distillation(mock_backgr
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "background.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -376,7 +376,7 @@ def test_handle_turn_remember_fact_tool_saves_fact_for_session_user(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "remember.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -405,7 +405,7 @@ def test_handle_turn_remember_fact_tool_tolerates_an_already_known_fact(mock_cha
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "remember_dup.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         save_fact(db_path, user_id, "El usuario juega GT New Horizons")
         session = Session(
             user_id=user_id,
@@ -435,7 +435,7 @@ def test_handle_turn_forget_fact_tool_retires_fact_of_session_user(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "forget.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         save_fact(db_path, user_id, "Trabaja en TaxL")
         fact_id = get_facts(db_path, user_id)[0]["id"]
         session = Session(
@@ -459,7 +459,7 @@ def test_handle_turn_forget_fact_tool_retires_fact_of_session_user(mock_chat):
 
 
 def _profile_session_and_tool_call(db_path, arguments):
-    user_id = create_user(db_path, "Rumpel", "es", "New York", "America/New_York")
+    user_id = create_user(db_path, "Lena", "es", "New York", "America/New_York")
     session = Session(
         user_id=user_id,
         language="es",
@@ -538,7 +538,7 @@ def test_safe_handle_turn_returns_generic_message_on_failure(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "safe.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -559,7 +559,7 @@ UNKNOWN = "This call could not run: no tool has that name, use only the tools yo
 def _reply_session(tmp_path, language):
     db_path = str(tmp_path / "reply.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", language)
+    user_id = create_user(db_path, "Lena", language)
     session = Session(user_id=user_id, language=language, conversation_history=[{"role": "system", "content": "sys"}])
     return db_path, user_id, session
 
@@ -635,7 +635,7 @@ def test_safe_handle_turn_rejects_oversized_message(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "cap.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -656,7 +656,7 @@ def test_no_chat_tool_can_deactivate_or_delete_an_account(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "tools.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -678,7 +678,7 @@ def test_safe_handle_turn_refuses_a_deactivated_account(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "deactivated.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         with contextlib.closing(_connect(db_path)) as conn:
             conn.execute("UPDATE users SET deactivated_at=? WHERE id=?", ("2026-08-01 10:00:00", user_id))
             conn.commit()
@@ -703,7 +703,7 @@ def test_safe_handle_turn_forgets_the_previous_turn_when_it_rejects_a_message(mo
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "cap.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -722,7 +722,7 @@ def test_safe_handle_turn_rejects_when_rate_limited(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "rate.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -745,7 +745,7 @@ def test_safe_handle_turn_allows_after_bucket_refills(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "refill.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",

@@ -222,7 +222,7 @@ def test_chosen_language_replaces_detected_one_and_continues():
 def test_pasted_link_code_adopts_the_existing_profile(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     code = create_link_code(db_path, user_id)
     session = Session(language="en", onboarding_step="link_or_name", channel="discord", key="disc-key-1")
 
@@ -231,7 +231,7 @@ def test_pasted_link_code_adopts_the_existing_profile(tmp_path):
     assert session.user_id == user_id
     assert session.language == "es"
     assert session.onboarding_step is None
-    assert reply == msg("link_success", "es", agent=config.AGENT_NAME, name="Rumpel")
+    assert reply == msg("link_success", "es", agent=config.AGENT_NAME, name="Lena")
 
 
 def test_name_answer_is_extracted_and_city_is_asked():

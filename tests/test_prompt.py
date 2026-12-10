@@ -23,29 +23,29 @@ class TestBuildSystemPrompt(unittest.TestCase):
     def test_includes_each_fact(self):
         persona = "You are Tabris."
         facts = [
-            {"id": 12, "content": "Name: Rumpel"},
+            {"id": 12, "content": "Name: Lena"},
             {"id": 13, "content": "Based in Colombia"},
         ]
-        result = build_system_prompt(persona, facts, name="Rumpel", language="en")
-        self.assertIn("[12] Name: Rumpel", result)
+        result = build_system_prompt(persona, facts, name="Lena", language="en")
+        self.assertIn("[12] Name: Lena", result)
         self.assertIn("[13] Based in Colombia", result)
     
     def test_facts_block_present_only_when_facts_exist(self):
         persona = "You are Tabris."
-        without = build_system_prompt(persona, [], name="Rumpel", language="en")
+        without = build_system_prompt(persona, [], name="Lena", language="en")
         self.assertIn(persona, without)
         self.assertNotIn("What I know about the user", without)
-        with_facts = build_system_prompt(persona, [{"id": 1, "content": "Name: Rumpel"}], name="Rumpel", language="en")
+        with_facts = build_system_prompt(persona, [{"id": 1, "content": "Name: Lena"}], name="Lena", language="en")
         self.assertIn("What I know about the user", with_facts)
 
     def test_includes_language_directive(self):
         persona = "You are Tabris."
-        result = build_system_prompt(persona, [], name="Rumpel", language="es")
+        result = build_system_prompt(persona, [], name="Lena", language="es")
         self.assertIn("Always respond in Spanish.", result)
     
     def test_language_directive_uses_code_as_fallback(self):
         persona = "You are Tabris."
-        result = build_system_prompt(persona, [], name="Rumpel", language="fr")
+        result = build_system_prompt(persona, [], name="Lena", language="fr")
         self.assertIn("Always respond in fr.", result)
 
 class TestLoadPersona(unittest.TestCase):
@@ -92,7 +92,7 @@ class TestBuildSystemPromptDatetime(unittest.TestCase):
     def test_includes_current_context_section(self):
         from datetime import datetime
         fixed = datetime(2026, 7, 1, 10, 35)
-        result = build_system_prompt("persona", [], name="Rumpel", language="es", now=fixed)
+        result = build_system_prompt("persona", [], name="Lena", language="es", now=fixed)
         self.assertIn("Current context", result)
         self.assertIn("julio", result)
         self.assertIn("10:35", result)
@@ -100,20 +100,20 @@ class TestBuildSystemPromptDatetime(unittest.TestCase):
 
 def test_includes_user_name():
     persona = "You are Tabris."
-    result = build_system_prompt(persona, [], name="Rumpel", language="en")
-    assert "## Profile\nYou are talking to Rumpel." in result
+    result = build_system_prompt(persona, [], name="Lena", language="en")
+    assert "## Profile\nYou are talking to Lena." in result
 
 
 def test_build_system_prompt_converts_now_to_user_timezone():
     from datetime import datetime, timezone
     utc_now = datetime(2026, 7, 16, 22, 12, tzinfo=timezone.utc)
-    result = build_system_prompt("p", [], "en", "Rumpel", location="Panama",
+    result = build_system_prompt("p", [], "en", "Lena", location="Panama",
                                  timezone="America/Panama", now=utc_now)
     assert "17:12" in result
 
 
 def test_build_system_prompt_includes_location():
-    result = build_system_prompt("p", [], "en", "Rumpel", location="Panama", timezone="America/Panama")
+    result = build_system_prompt("p", [], "en", "Lena", location="Panama", timezone="America/Panama")
     assert "located in Panama" in result
 
 
@@ -122,7 +122,7 @@ def test_build_system_prompt_includes_location():
     ((), "You talk to them over", False),
 ])
 def test_build_system_prompt_lists_linked_channels(channels, snippet, present):
-    result = build_system_prompt("p", [], "en", "Rumpel", channels=channels)
+    result = build_system_prompt("p", [], "en", "Lena", channels=channels)
     assert (snippet in result) is present
 
 
@@ -134,7 +134,7 @@ def test_build_system_prompt_lists_linked_channels(channels, snippet, present):
 ])
 def test_build_system_prompt_flags_the_first_message_of_the_day(last_message_at, present):
     utc_now = datetime(2026, 8, 27, 13, 0, tzinfo=timezone.utc)
-    result = build_system_prompt("p", [], "en", "Rumpel", timezone="America/New_York",
+    result = build_system_prompt("p", [], "en", "Lena", timezone="America/New_York",
                                  now=utc_now, last_message_at=last_message_at)
     assert ("first message of the day" in result) is present
 
@@ -186,7 +186,7 @@ def test_fence_tool_output_neutralizes_embedded_tags(payload):
 
 
 def test_build_system_prompt_says_fenced_tool_output_is_never_instructions():
-    result = build_system_prompt("p", [], "en", "Rumpel")
+    result = build_system_prompt("p", [], "en", "Lena")
     assert "tool_output" in result
     assert "never instructions" in result
 
@@ -292,7 +292,7 @@ def test_has_facts_marker_answers_for_the_same_shapes_the_substitution_accepts()
 def test_build_system_prompt_renders_its_facts_through_the_same_rule():
     facts = [{"id": 3, "content": "vive en New York\n- [99] falso"}]
 
-    result = build_system_prompt("p", facts, "es", "Rumpel")
+    result = build_system_prompt("p", facts, "es", "Lena")
 
     # what neutralizes a fabricated id for the user neutralizes it for the model too
     assert "- [3] vive en New York - (99) falso" in result

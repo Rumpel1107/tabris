@@ -53,7 +53,7 @@ def _spanish_session(tmp):
     """A fresh database in the folder and a Spanish-speaking user's session on it."""
     db_path = os.path.join(tmp, "freshness.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     return db_path, Session(user_id=user_id, language="es", conversation_history=[{"role": "system", "content": "sys"}])
 
 
@@ -141,7 +141,7 @@ def test_handle_turn_corrects_only_a_verdict_the_classifier_confirmed(mock_chat,
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "verdict.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(user_id=user_id, language="es", conversation_history=[{"role": "system", "content": "sys"}])
         mock_classify.return_value = "no verdict"
         mock_chat.return_value = providers.ChatResponse(content="Lo que recuerdo de ti es esto", tool_calls=None)

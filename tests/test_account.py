@@ -64,7 +64,7 @@ def test_deactivate_account_writes_an_export_and_marks_deactivated():
         db_path = os.path.join(tmp, "test.db")
         exports_dir = os.path.join(tmp, "exports")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             path = deactivate_account(db_path, user_id)
@@ -77,7 +77,7 @@ def test_deactivate_account_leaves_the_account_active_when_export_fails():
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "test.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with patch("core.account.export_user", side_effect=OSError("disk full")):
             with pytest.raises(OSError):
@@ -91,7 +91,7 @@ def test_reactivate_account_clears_the_mark_and_destroys_the_export():
         db_path = os.path.join(tmp, "test.db")
         exports_dir = os.path.join(tmp, "exports")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             path = deactivate_account(db_path, user_id)
@@ -107,7 +107,7 @@ def test_reactivate_account_finds_the_export_after_a_profile_rename():
         db_path = os.path.join(tmp, "test.db")
         exports_dir = os.path.join(tmp, "exports")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             path = deactivate_account(db_path, user_id)
@@ -122,7 +122,7 @@ def test_reactivate_account_restores_even_when_the_export_is_already_gone():
         db_path = os.path.join(tmp, "test.db")
         exports_dir = os.path.join(tmp, "exports")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             os.remove(deactivate_account(db_path, user_id))
@@ -137,7 +137,7 @@ def test_reactivate_account_keeps_the_account_deactivated_when_the_export_cannot
         db_path = os.path.join(tmp, "test.db")
         exports_dir = os.path.join(tmp, "exports")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             deactivate_account(db_path, user_id)
@@ -153,7 +153,7 @@ def test_purge_due_accounts_erases_an_expired_account_and_its_export():
         db_path = os.path.join(tmp, "test.db")
         exports_dir = os.path.join(tmp, "exports")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             path = deactivate_account(db_path, user_id)
@@ -170,7 +170,7 @@ def test_purge_due_accounts_leaves_the_still_deactivated_and_the_active_untouche
         exports_dir = os.path.join(tmp, "exports")
         init_db(db_path)
         staying = create_user(db_path, "Ana", "es")
-        leaving = create_user(db_path, "Rumpel", "es")
+        leaving = create_user(db_path, "Lena", "es")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             path = deactivate_account(db_path, leaving)
@@ -186,7 +186,7 @@ def test_purge_account_refuses_an_account_that_was_never_deactivated():
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "test.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with pytest.raises(ValueError):
             purge_account(db_path, user_id)
@@ -199,7 +199,7 @@ def test_purge_account_respects_the_window_unless_it_is_explicitly_skipped():
         db_path = os.path.join(tmp, "test.db")
         exports_dir = os.path.join(tmp, "exports")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             deactivate_account(db_path, user_id)
@@ -221,7 +221,7 @@ def _database_with_messages(ages_in_days):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "test.db")
         init_db(db_path)
-        user_id = create_user(db_path, name="Rumpel")
+        user_id = create_user(db_path, name="Lena")
         for age in ages_in_days:
             message_id = save_message(db_path, user_id, "user", f"hace {age} dias")
             stamp = (NOW - timedelta(days=age)).strftime("%Y-%m-%d %H:%M:%S")

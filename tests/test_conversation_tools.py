@@ -118,7 +118,7 @@ def test_handle_turn_request_link_code_tool_issues_code_for_session_user(mock_ch
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "link.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(
             user_id=user_id,
             language="es",
@@ -146,7 +146,7 @@ INVENTED_LINK = "https://news.ycombinator.com/item?id="
 
 def _session_with(db_path, language="es"):
     return Session(
-        user_id=create_user(db_path, "Rumpel", language),
+        user_id=create_user(db_path, "Lena", language),
         language=language,
         conversation_history=[{"role": "system", "content": "sys"}],
     )
@@ -579,7 +579,7 @@ def test_handle_turn_writes_the_stored_facts_itself_when_list_facts_ran(mock_cha
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "recital.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         fact_id = save_fact(db_path, user_id, "vive en New York")
         session = Session(user_id=user_id, language="es", conversation_history=[{"role": "system", "content": "sys"}])
         _lists_the_facts_then_recites(mock_chat)
@@ -602,7 +602,7 @@ def test_handle_turn_lists_the_instructions_above_the_facts_when_list_facts_ran(
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "instructions.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         fact_id = save_fact(db_path, user_id, "vive en New York")
         instruction_id = save_instruction(db_path, user_id, "las compras siempre en Colombia")
         session = Session(user_id=user_id, language="es", conversation_history=[{"role": "system", "content": "sys"}])
@@ -622,7 +622,7 @@ def test_handle_turn_lists_the_facts_as_they_stand_after_the_turn_retired_one(mo
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "retired.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         gone = save_fact(db_path, user_id, "trabaja en Medellín")
         kept = save_fact(db_path, user_id, "vive en New York")
         session = Session(user_id=user_id, language="es", conversation_history=[{"role": "system", "content": "sys"}])
@@ -643,7 +643,7 @@ def test_handle_turn_inserts_nothing_when_the_marker_arrives_without_the_call(mo
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "uncalled.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         save_fact(db_path, user_id, "vive en New York")
         session = Session(user_id=user_id, language="es", conversation_history=[{"role": "system", "content": "sys"}])
         # a page read this turn told the model to write the marker: the call is what authorizes the block
@@ -661,7 +661,7 @@ def test_handle_turn_says_plainly_when_there_is_nothing_saved_yet(mock_chat):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "empty.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "en")
+        user_id = create_user(db_path, "Lena", "en")
         session = Session(user_id=user_id, language="en", conversation_history=[{"role": "system", "content": "sys"}])
         mock_chat.side_effect = [
             providers.ChatResponse(content=None, tool_calls=[_list_facts_call()]),
@@ -678,7 +678,7 @@ def test_handle_turn_journals_whether_the_block_was_placed(mock_chat, caplog):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "journal.db")
         init_db(db_path)
-        user_id = create_user(db_path, "Rumpel", "es")
+        user_id = create_user(db_path, "Lena", "es")
         session = Session(user_id=user_id, language="es", conversation_history=[{"role": "system", "content": "sys"}])
         mock_chat.side_effect = [
             providers.ChatResponse(content=None, tool_calls=[_list_facts_call()]),

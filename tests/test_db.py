@@ -79,7 +79,7 @@ class TestCreateUser(unittest.TestCase):
             db_path = os.path.join(tmp, "test.db")
             init_db(db_path)
             
-            user_id = create_user(db_path, name="Rumpel", language="es")
+            user_id = create_user(db_path, name="Lena", language="es")
             
             self.assertIsNotNone(user_id)
             self.assertIsInstance(user_id, int)
@@ -101,7 +101,7 @@ def test_create_user_stores_location_and_timezone():
     with tempfile.TemporaryDirectory() as tmp:
         db_path = os.path.join(tmp, "test.db")
         init_db(db_path)
-        user_id = create_user(db_path, name="Rumpel", language="es",
+        user_id = create_user(db_path, name="Lena", language="es",
                               location="Panama", timezone="America/Panama")
         user = get_user(db_path, user_id)
         assert user["location"] == "Panama"
@@ -174,11 +174,11 @@ class TestGetUser(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = os.path.join(tmp, "test.db")
             init_db(db_path)
-            user_id = create_user(db_path, name="Rumpel", language="es")
+            user_id = create_user(db_path, name="Lena", language="es")
             
             user = get_user(db_path, user_id)
             
-            self.assertEqual(user["name"], "Rumpel")
+            self.assertEqual(user["name"], "Lena")
             self.assertEqual(user["language"], "es")
     
     def test_returns_none_if_not_found(self):
@@ -196,7 +196,7 @@ class TestFacts(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp.name, "test.db")
         init_db(self.db_path)
-        self.user_id = create_user(self.db_path, name="Rumpel", language="es")
+        self.user_id = create_user(self.db_path, name="Lena", language="es")
     
     def tearDown(self):
         self.tmp.cleanup()
@@ -220,13 +220,13 @@ class TestFacts(unittest.TestCase):
     
     def test_facts_isolated_by_user(self):
         other_id = create_user(self.db_path, name="Ana")
-        save_fact(self.db_path, self.user_id, "Hecho de Rumpel")
+        save_fact(self.db_path, self.user_id, "Hecho de Lena")
         save_fact(self.db_path, other_id, "Hecho de Ana")
         
         facts = get_facts(self.db_path, self.user_id)
         
         self.assertEqual(len(facts), 1)
-        self.assertEqual(facts[0]["content"], "Hecho de Rumpel")
+        self.assertEqual(facts[0]["content"], "Hecho de Lena")
     
     def test_duplicate_active_fact_raises(self):
         save_fact(self.db_path, self.user_id, "Trabaja en TaxL")
@@ -239,7 +239,7 @@ class TestMessages(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp.name, "test.db")
         init_db(self.db_path)
-        self.user_id = create_user(self.db_path, name="Rumpel", language="es")
+        self.user_id = create_user(self.db_path, name="Lena", language="es")
     
     def tearDown(self):
         self.tmp.cleanup()
@@ -327,13 +327,13 @@ class TestMessages(unittest.TestCase):
     
     def test_messages_isolated_by_user(self):
         other_id = create_user(self.db_path, name="Ana")
-        save_message(self.db_path, self.user_id, "user", "Mensaje de Rumpel")
+        save_message(self.db_path, self.user_id, "user", "Mensaje de Lena")
         save_message(self.db_path, other_id, "user", "Mensaje de Ana")
         
         messages = get_messages(self.db_path, self.user_id)
         
         self.assertEqual(len(messages), 1)
-        self.assertEqual(messages[0]["content"], "Mensaje de Rumpel")
+        self.assertEqual(messages[0]["content"], "Mensaje de Lena")
 
 class TestDeactivateFact(unittest.TestCase):
     
@@ -341,7 +341,7 @@ class TestDeactivateFact(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp.name, "test.db")
         init_db(self.db_path)
-        self.user_id = create_user(self.db_path, name="Rumpel", language="es")
+        self.user_id = create_user(self.db_path, name="Lena", language="es")
     
     def tearDown(self):
         self.tmp.cleanup()
@@ -396,7 +396,7 @@ class TestUpdateUserProfile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = os.path.join(tmp, "test.db")
             init_db(db)
-            user_id = create_user(db, "Rumpel", "en", "New York", "America/New_York")
+            user_id = create_user(db, "Lena", "en", "New York", "America/New_York")
             update_user_profile(db, user_id, name="Oscar")
             user = get_user(db, user_id)
             self.assertEqual(user["name"], "Oscar")
@@ -408,7 +408,7 @@ class TestUpdateUserProfile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = os.path.join(tmp, "test.db")
             init_db(db)
-            user_id = create_user(db, "Rumpel", "en", "New York", "America/New_York")
+            user_id = create_user(db, "Lena", "en", "New York", "America/New_York")
             update_user_profile(db, user_id, location="Chicago", timezone="America/Chicago", language="es")
             user = get_user(db, user_id)
             self.assertEqual(user["location"], "Chicago")
@@ -418,7 +418,7 @@ class TestUpdateUserProfile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = os.path.join(tmp, "test.db")
             init_db(db)
-            id1 = create_user(db, "Rumpel", "en")
+            id1 = create_user(db, "Lena", "en")
             id2 = create_user(db, "Ana", "en")
             update_user_profile(db, id1, language="es")
             self.assertEqual(get_user(db, id2)["language"], "en")
@@ -427,9 +427,9 @@ class TestUpdateUserProfile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = os.path.join(tmp, "test.db")
             init_db(db)
-            user_id = create_user(db, "Rumpel", "en", "New York", "America/New_York")
+            user_id = create_user(db, "Lena", "en", "New York", "America/New_York")
             update_user_profile(db, user_id)
-            self.assertEqual(get_user(db, user_id)["name"], "Rumpel")
+            self.assertEqual(get_user(db, user_id)["name"], "Lena")
 
 def test_an_instruction_never_takes_the_number_of_a_fact_being_written_at_the_same_time(tmp_path):
     db_path = str(tmp_path / "test.db")
@@ -478,15 +478,15 @@ def test_retire_instruction_touches_only_the_owners_row(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
     ana = create_user(db_path, "Ana", "es")
-    rumpel = create_user(db_path, "Rumpel", "es")
+    lena = create_user(db_path, "Lena", "es")
     kept = save_instruction(db_path, ana, "answer briefly")
     gone = save_instruction(db_path, ana, "answer in English")
 
-    retire_instruction(db_path, rumpel, kept)
+    retire_instruction(db_path, lena, kept)
     retire_instruction(db_path, ana, gone)
 
     assert [row["id"] for row in get_instructions(db_path, ana)] == [kept]
-    assert get_instructions(db_path, rumpel) == []
+    assert get_instructions(db_path, lena) == []
 
 
 def test_save_instruction_journals_the_count_and_warns_past_the_line(tmp_path, caplog):
@@ -554,7 +554,7 @@ def test_save_instruction_refuses_a_path_that_is_not_a_database(tmp_path):
 def test_deactivate_fact_sets_retired_at(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     save_fact(db_path, user_id, "Trabaja en TaxL")
     fact_id = get_facts(db_path, user_id)[0]["id"]
 
@@ -570,7 +570,7 @@ def test_deactivate_fact_sets_retired_at(tmp_path):
 def test_get_facts_orders_by_id_when_timestamps_tie(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     saved_ids = [save_fact(db_path, user_id, f"Hecho {n}") for n in range(12)]
 
     assert [fact["id"] for fact in get_facts(db_path, user_id)] == saved_ids
@@ -579,7 +579,7 @@ def test_get_facts_orders_by_id_when_timestamps_tie(tmp_path):
 def test_get_user_channels_returns_channel_names(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     register_user_channel(db_path, user_id, "cli", "cli-key-1")
     register_user_channel(db_path, user_id, "discord", "disc-key-1")
 
@@ -589,7 +589,7 @@ def test_get_user_channels_returns_channel_names(tmp_path):
 def test_get_user_channels_excludes_other_users(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     other_id = create_user(db_path, "Ana", "en")
     register_user_channel(db_path, user_id, "cli", "cli-key-1")
     register_user_channel(db_path, other_id, "discord", "disc-key-1")
@@ -600,7 +600,7 @@ def test_get_user_channels_excludes_other_users(tmp_path):
 def test_get_last_message_time_returns_the_newest_of_that_user(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     other_id = create_user(db_path, "Ana", "en")
     older = save_message(db_path, user_id, "user", "ayer")
     newer = save_message(db_path, user_id, "assistant", "hoy")
@@ -620,7 +620,7 @@ def test_get_last_message_time_returns_the_newest_of_that_user(tmp_path):
 def test_get_last_message_time_is_none_without_messages(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
 
     assert get_last_message_time(db_path, user_id) is None
 
@@ -661,7 +661,7 @@ def test_init_db_adds_the_attachment_column_to_a_messages_table_that_predates_it
 def test_save_message_stores_the_typed_text_and_the_mark_that_an_image_came(tmp_path, text):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     save_message(db_path, user_id, "user", text, attachment="image")
     stored = get_messages(db_path, user_id)[-1]
     assert stored["content"] == text
@@ -671,7 +671,7 @@ def test_save_message_stores_the_typed_text_and_the_mark_that_an_image_came(tmp_
 def test_save_message_leaves_the_mark_empty_when_no_attachment_came(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     save_message(db_path, user_id, "user", "hola")
     assert get_messages(db_path, user_id)[-1]["attachment"] is None
 
