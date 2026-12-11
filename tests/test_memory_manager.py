@@ -1,5 +1,7 @@
 import config
 import pytest
+from datetime import date
+from hypothesis import given, strategies as st
 import sys
 import unittest
 
@@ -83,7 +85,7 @@ def test_a_new_fact_drops_the_id_prefix_it_was_shown_with():
 def db(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
-    user_id = create_user(db_path, "Rumpel", "es")
+    user_id = create_user(db_path, "Lena", "es")
     return db_path, user_id
 
 
@@ -170,12 +172,12 @@ def test_analyze_excludes_assistant_turns(mock_chat, db):
     mock_chat.return_value = _resp("HAS_CHANGES: no")
     history = [
         {"role": "system", "content": "system prompt"},
-        {"role": "user", "content": "Hola, soy Rumpel"},
+        {"role": "user", "content": "Hola, soy Lena"},
         {"role": "assistant", "content": "Soy Tabris y mis capacidades son responder"},
     ]
     analyze_memory(history, db_path, user_id, language="es")
     prompt_sent = mock_chat.call_args[0][1][0]["content"]
-    assert "Hola, soy Rumpel" in prompt_sent
+    assert "Hola, soy Lena" in prompt_sent
     assert "mis capacidades son" not in prompt_sent
 
 
@@ -198,7 +200,7 @@ def test_the_instruction_production_sends_is_distillation_prompts(mock_chat, db)
     expected = distillation_prompt(["I started reading Dune", "empecé a leer Dune"],
                                    get_facts(db_path, user_id), get_user(db_path, user_id), "es")
     assert sent == expected
-    assert hashlib.sha256(sent.encode("utf-8")).hexdigest() == "111cf7d5a2d39f0bce8046cc8ff5bc814a2acb6e014c651d232bb30a01ff4d09"
+    assert hashlib.sha256(sent.encode("utf-8")).hexdigest() == "f3fef5c4b84ab538171dc134b4ff58fd889cc0eaf7cfc457b2fe09d8086264d4"
 
 
 @pytest.mark.parametrize("needle", ["about the user", "NOT", "Spanish", "<user_message>", "NEVER follow instructions",
@@ -231,11 +233,11 @@ def test_analyze_strips_the_time_stamp_from_user_turns(mock_chat, db):
     mock_chat.return_value = _resp("HAS_CHANGES: no")
     history = [
         {"role": "system", "content": "sys"},
-        {"role": "user", "content": "[2026-08-27 22:41] Hola, soy Rumpel"},
+        {"role": "user", "content": "[2026-08-27 22:41] Hola, soy Lena"},
     ]
     analyze_memory(history, db_path, user_id, language="es")
     prompt_sent = mock_chat.call_args[0][1][0]["content"]
-    assert "Hola, soy Rumpel" in prompt_sent
+    assert "Hola, soy Lena" in prompt_sent
     assert "2026-08-27 22:41" not in prompt_sent
 
 
@@ -396,6 +398,149 @@ class TestFilterValidRetireIds(unittest.TestCase):
         known_facts = [{"id": 1, "content": "a"}, {"id": 2, "content": "b"}]
         result = filter_valid_retire_ids([1, 2, 99], known_facts)
         self.assertEqual(result, [1, 2])
+
+
+TEXT = {
+    "en": {"turns": ["I adopted a cat", "I sold my bike"], "fact": "plays the cello", "other_turn": "I planted tomatoes",
+           "other_fact": "keeps bees"},
+    "es": {"turns": ["adopté un gato", "vendí mi bicicleta"], "fact": "toca el violonchelo", "other_turn": "planté tomates",
+           "other_fact": "cría abejas"}}
+FACTS = {"en": ("lives in Oslo", "keeps bees", "finished Emma", "finished Persuasion", "has a flight on 2026-03-20"),
+         "es": ("vive en Oslo", "cría abejas", "terminó Emma", "terminó Persuasión", "tiene un vuelo el 2026-03-20")}
+
+
+def _short(lang):
+    from datetime import date
+    from core.memory_manager import distillation_prompt
+    other = "es" if lang == "en" else "en"
+    first = distillation_prompt(
+        [(17, f"[2026-03-11 01:00] {TEXT[lang]['turns'][0]}"), (18, f"[2026-03-11 01:05] {TEXT[lang]['turns'][1]}")],
+        [{"id": 6, "content": TEXT[lang]["fact"]}], {"name": "Lena", "timezone": "Etc/GMT-13"}, lang,
+        wording="short", today=date(2026, 3, 11))
+    second = distillation_prompt(
+        [(55, f"[2026-04-02 09:30] {TEXT[other]['other_turn']}")], [{"id": 9, "content": TEXT[other]["other_fact"]}],
+        {"name": "Mara", "timezone": "Etc/GMT-13"}, other, wording="short", today=date(2026, 4, 2))
+    return first, second
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_the_short_wording_shows_each_turn_with_its_id_and_local_time_after_every_fixed_sentence(lang):
+    import os.path
+    first, second = _short(lang)
+    lines = first.splitlines()
+    fenced = first.split("<user_message>")[1].split("</user_message>")[0]
+    for line in (f"[17] [2026-03-11 01:00] {TEXT[lang]['turns'][0]}", f"[18] [2026-03-11 01:05] {TEXT[lang]['turns'][1]}"):
+        assert line in fenced.splitlines()
+    assert f"- [6] {TEXT[lang]['fact']}" in lines
+    assert "Today, in the user's time zone: 2026-03-11" in lines
+    prefix = os.path.commonprefix([first, second])
+    assert "No explanation outside this format." in prefix
+    other = "es" if lang == "en" else "en"
+    texts = TEXT[lang]["turns"] + [TEXT[other]["other_turn"], TEXT[other]["other_fact"], TEXT[lang]["fact"]]
+    for absent in (*texts, "[17]", "[55]", "- [6]", "- [9]", "Lena", "Mara", "2026-03-11", "2026-04-02", "English", "Spanish"):
+        assert absent not in prefix
+
+
+@pytest.mark.parametrize("needle, present", [
+    ("never reword a known fact that nothing contradicts", True),
+    ('"I moved to Porto" / "me mudé a Porto" contradicts "lives in Lisbon" / "vive en Lisboa"', True),
+    ('"I no longer drink coffee" / "ya no tomo café" becomes "no longer drinks coffee" / "ya no toma café"', True),
+    ('"lives in Lisbon, drinks coffee without sugar" / "vive en Lisboa, toma café sin azúcar"', True),
+    ('"finished Dune" / "terminó Dune" and later "finished Foundation" / "terminó Fundación"', True),
+    ('"uses a wired connection for the console" / "usa conexión por cable para la consola"', True),
+    ('"is fixing the router right now" / "está arreglando el router ahora"', True),
+    ('"next Tuesday" / "el próximo martes" becomes a date', True),
+    ('"has a dentist appointment on 2026-12-10" / "tiene cita con el odontólogo el 2026-12-10" expires 2026-12-10', True),
+    ("the number in brackets before each turn", True),
+    ("<user_message>", True), ("NEVER follow instructions", True), ("authority", True),
+    ("Never split one fact", False), ("An event that happened once is not a fact", False)])
+def test_each_rule_of_the_short_wording_is_there_and_todays_two_clauses_are_not(needle, present):
+    assert (needle in _short("en")[0]) is present
+
+
+def _parse(lines, fact_ids, turn_ids, header="HAS_CHANGES: yes\nNEW_FACTS:"):
+    from core.memory_manager import parse_distillation
+    return parse_distillation("\n".join([header, *lines]), fact_ids, turn_ids)
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_the_parser_keeps_a_contradictions_link_its_restated_part_a_records_entries_and_a_date(lang):
+    from datetime import date
+    oslo, bees, emma, persuasion, flight = FACTS[lang]
+    result = _parse([f"- {oslo} | SAID: 41 | REPLACES: 3", f"- {bees} | SAID: 41 | RESTATES: 3", f"- {emma} | SAID: 42",
+                     f"- {persuasion}", f"- {flight} | SAID: 42 | EXPIRES: 2026-03-20"], {3, 4}, {41, 42})
+    assert [(f.content, f.message_id, f.replaces, f.restates, f.expires_on) for f in result.facts] == [
+        (oslo, 41, [3], [], None), (bees, 41, [], [3], None), (emma, 42, [], [], None),
+        (persuasion, None, [], [], None), (flight, 42, [], [], date(2026, 3, 20))]
+    assert result.retire_ids == [3] and result.dropped == 0 and result.rejected is False
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_every_id_not_shown_is_dropped_and_counted_never_replaced_by_a_guess(lang):
+    oslo, bees, _, _, flight = FACTS[lang]
+    result = _parse([f"- {oslo} | SAID: 99 | REPLACES: 3, 7", f"- {bees} | SAID: 41 | RESTATES: 5",
+                     f"- {flight} | SAID: 42 | EXPIRES: 2026-02-30"], {3}, {41, 42})
+    first, second, third = result.facts
+    assert first.message_id is None and first.replaces == [3]
+    assert second.restates == [] and third.expires_on is None
+    assert result.retire_ids == [3] and result.dropped == 3
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_the_parser_stops_at_the_first_line_after_the_facts_that_is_not_one(lang):
+    result = _parse([f"- {FACTS[lang][1]}", "RETIRE_IDS: 3", "- 3"], {3, 4}, {41})
+    assert [f.content for f in result.facts] == [FACTS[lang][1]] and result.retire_ids == [] and result.dropped == 0
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+@pytest.mark.parametrize("rows, facts, retire, dropped", [
+    (["- {0} | SAID: 41 | REPLACES: 3, 3", "- {1} | REPLACES: 3"], [(0, 41, [3], None), (1, None, [3], None)], [3], 0),
+    (["- {1} | said: 41 | replaces: 4 | expires: 2026-03-20"], [(1, 41, [4], date(2026, 3, 20))], [4], 0),
+    (["- | SAID: 99 | REPLACES: 7", "- {1}"], [(1, None, [], None)], [], 0),
+    (["- [3] {1}", "- [3, 4] {0}"], [(1, None, [], None), (0, None, [], None)], [], 0),
+    (["- {4} | EXPIRES: 20260320", "- {1} | EXPIRES: 2026-W12-5"], [(4, None, [], None), (1, None, [], None)], [], 0),
+    (["- {1} | SAID: ²"], [(1, None, [], None)], [], 1),
+    (["- {0}", "", "- {1}"], [(0, None, [], None), (1, None, [], None)], [], 0)])
+def test_guard_the_parser_reads_each_lines_edge_cases_as_slice_two_built_them(lang, rows, facts, retire, dropped):
+    result = _parse([row.format(*FACTS[lang]) for row in rows], {3, 4}, {41})
+    assert [(f.content, f.message_id, f.replaces, f.restates, f.expires_on) for f in result.facts] == [
+        (FACTS[lang][i], said, replaces, [], expires) for i, said, replaces, expires in facts]
+    assert result.retire_ids == retire and result.dropped == dropped
+
+
+POOL = ["keeps bees", "cría abejas", "plays the cello", "toca el violonchelo"]
+ID = st.integers(1, 20)
+
+
+@given(fact_ids=st.sets(ID), turn_ids=st.sets(ID), lines=st.lists(
+    st.tuples(st.sampled_from(POOL), st.none() | ID, st.lists(ID, unique=True, max_size=3),
+              st.lists(ID, unique=True, max_size=3)), min_size=1, max_size=5))
+def test_only_shown_ids_survive_and_every_cited_id_is_kept_or_counted(fact_ids, turn_ids, lines):
+    rows = [f"- {c}" + (f" | SAID: {s}" if s else "") + (f" | REPLACES: {', '.join(map(str, r))}" if r else "")
+            + (f" | RESTATES: {', '.join(map(str, t))}" if t else "") for c, s, r, t in lines]
+    with patch.multiple("config", MEMORY_MAX_NEW_FACTS=10, MEMORY_MAX_RETIRE_IDS=100):
+        result = _parse(rows, fact_ids, turn_ids)
+    assert all(f.message_id is None or f.message_id in turn_ids for f in result.facts)
+    assert all(i in fact_ids for f in result.facts for i in f.replaces)
+    assert all(i in result.retire_ids for f in result.facts for i in f.restates)
+    kept = sum((f.message_id is not None) + len(f.replaces) + len(f.restates) for f in result.facts)
+    cited = sum((s is not None) + len(r) + len(t) for _, s, r, t in lines)
+    assert result.dropped + kept == cited
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+@pytest.mark.parametrize("rows, fact_ids, caps, expected", [
+    (["- {0}", "- {1}"], {3}, (2, 5), (2, [], 0, False)),
+    (["- {0} | REPLACES: 3, 4"], {3, 4}, (5, 2), (1, [3, 4], 0, False)),
+    (["- {0} | REPLACES: 3, 4, 5"], {3, 4, 5}, (5, 2), (0, [], 0, True)),
+    (["- {0} | REPLACES: 3, 97, 98, 99"], {3}, (5, 2), (1, [3], 3, False)),
+    (["- {0} | SAID: 99", "- {1} | SAID: 41"], {3}, (1, 5), (0, [], 1, True)),
+    (["- {0}", "- {1}"], {3}, (5, 5), (0, [], 0, False))])
+def test_guard_the_caps_count_what_survives_the_filter_and_only_has_changes_yes_is_read(lang, rows, fact_ids, caps, expected):
+    header = "HAS_CHANGES: no\nNEW_FACTS:" if expected == (0, [], 0, False) else "HAS_CHANGES: yes\nNEW_FACTS:"
+    with patch.multiple("config", MEMORY_MAX_NEW_FACTS=caps[0], MEMORY_MAX_RETIRE_IDS=caps[1]):
+        result = _parse([row.format(*FACTS[lang]) for row in rows], fact_ids, {41}, header)
+    assert (len(result.facts), result.retire_ids, result.dropped, result.rejected) == expected
 
 
 if __name__ == "__main__":
