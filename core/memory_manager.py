@@ -2,7 +2,7 @@ import config
 import logging
 import re
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import date
 
 from core import providers
@@ -18,7 +18,7 @@ _PROFILE_AUTHORITY_SENTENCE = "The profile {position} is the authority on the us
 
 _SHORT_INSTRUCTION = f'''You are extracting memory changes about the user from a conversation. Each fact is short, one line, about one subject.
 
-{_DURABLE_FACT_SENTENCE}
+Keep only what will still help answer the user weeks from now: who they are, what they have, like, do and want. A situation of today or this week is not a fact: "no gym today" / "hoy no tengo gimnasio" is not one, and neither is "comparing two blender brands before buying" / "comparando dos marcas de licuadora antes de comprar". A plan tied to a date — "a dentist appointment on Friday" / "una cita con el odontólogo el viernes" — is not a fact either. Nothing about the assistant, its capabilities, its limitations or the rules of the conversation is a fact.
 
 {_PROFILE_AUTHORITY_SENTENCE.format(position='below')}
 
@@ -29,15 +29,16 @@ Rules:
 - A known fact is retired only when something the user said contradicts it: write the new fact and name the IDs it contradicts in REPLACES. "I moved to Porto" / "me mudé a Porto" contradicts "lives in Lisbon" / "vive en Lisboa": write "lives in Porto" / "vive en Porto" with REPLACES naming it.
 - When the user stops something with nothing to take its place, that is the new fact: "I no longer drink coffee" / "ya no tomo café" becomes "no longer drinks coffee" / "ya no toma café", replacing the old one. Never retire a fact without writing the fact that contradicts it.
 - When a fact you replace covers more than one subject, write each part the user did not contradict again as its own short fact, naming the replaced ID in RESTATES: "lives in Lisbon, drinks coffee without sugar" / "vive en Lisboa, toma café sin azúcar", contradicted by a move to Porto, leaves "drinks coffee without sugar" / "toma café sin azúcar" with RESTATES.
-- A finished entry of a record — a book read, a trip taken — is a fact of its own: "finished Dune" / "terminó Dune" and later "finished Foundation" / "terminó Fundación" are two facts, neither replacing the other. A decision that closes a problem is one too, in one line: after a long troubleshooting talk, keep "uses a wired connection for the console" / "usa conexión por cable para la consola", not the diagnosis.
+- A finished entry of a record — a book read, a trip taken — is a fact of its own: "finished Dune" / "terminó Dune" and later "finished Foundation" / "terminó Fundación" are two facts, neither replacing the other. So is each item of a collection the user owns, one fact an item: "owns the board game Catan" / "tiene el juego de mesa Catan" and "owns the board game Carcassonne" / "tiene el juego de mesa Carcassonne" are two facts. A decision that closes a problem is one too, in one line: after a long troubleshooting talk, keep "uses a wired connection for the console" / "usa conexión por cable para la consola", not the diagnosis.
 - Do NOT record a passing state, what the user is doing right now: "is fixing the router right now" / "está arreglando el router ahora" is not a fact.
-- Write every date as YYYY-MM-DD, worked out from today's date below: "next Tuesday" / "el próximo martes" becomes a date. When a fact stops holding after a date — an appointment, a trip — put the last date it holds in EXPIRES: "has a dentist appointment on 2026-12-10" / "tiene cita con el odontólogo el 2026-12-10" expires 2026-12-10. A fact with no such date has no EXPIRES.
-- In SAID, name the ID of the user turn that said the fact: the number in brackets before each turn.
+- Write every date as YYYY-MM-DD, worked out from today's date below: "next Tuesday" / "el próximo martes" becomes a date.
+- Lines starting with TABRIS: are the assistant's replies, each cut to its first {{reply_chars}} characters. A reply is a source only for naming what the user showed or confirmed — the user sends a photo of a book with "finished this one" / "terminé este" and the reply names it "Dune": the fact is "finished Dune" / "terminó Dune" — never a fact about the user on its own.
+- In SAID, name the ID of the user turn that said the fact: the number in brackets before each turn. A reply has no ID and is never named.
 
 Respond ONLY in this exact format, one fact a line, its fields separated by " | ", leaving out the fields a fact does not need:
 HAS_CHANGES: yes
 NEW_FACTS:
-- <fact> | SAID: <turn ID> | REPLACES: <IDs> | RESTATES: <IDs> | EXPIRES: <YYYY-MM-DD>
+- <fact> | SAID: <turn ID> | REPLACES: <IDs> | RESTATES: <IDs>
 
 Or if there is nothing to change:
 HAS_CHANGES: no
@@ -177,15 +178,24 @@ def _known_text(known_facts: list[dict]) -> str:
 
 
 def distillation_prompt(user_turns: list[str] | list[tuple[int, str]], known_facts: list[dict], profile: dict, language: str,
-                        wording: str = "today", today: date | None = None) -> str:
-    """Build the memory model's instruction: today's wording for production or short wording measured by the probe."""
+                        wording: str = "today", today: date | None = None,
+                        replies: Mapping[int, str] | None = None) -> str:
+    """Build the memory model's instruction: today's wording for production, or the short wording, with Tabris's replies, measured by the probe."""
     if wording == "short":
-        conversation = "\n".join(f"[{message_id}] {turn}" for message_id, turn in user_turns)
+        conversation_lines = []
+        for message_id, turn in user_turns:
+            conversation_lines.append(f"[{message_id}] {turn}")
+            reply = (replies or {}).get(message_id, "")
+            text = " ".join(reply[:config.MEMORY_REPLY_CHARS].splitlines()).strip()
+            if text:
+                conversation_lines.append(f"TABRIS: {text}")
+        conversation = "\n".join(conversation_lines)
+        instruction = _SHORT_INSTRUCTION.replace("{reply_chars}", str(config.MEMORY_REPLY_CHARS))
         return (
-            f"{_SHORT_INSTRUCTION}\n\nProduce all facts in {config.LANGUAGE_NAMES.get(language, 'English')}.\n"
+            f"{instruction}\n\nProduce all facts in {config.LANGUAGE_NAMES.get(language, 'English')}.\n"
             f"Today, in the user's time zone: {today.isoformat()}\n\n"
             f"Already stored in the user's profile:\n{_profile_text(profile)}\n\nKnown facts (with IDs):\n{_known_text(known_facts)}\n\n"
-            f"Conversation (user turns only, each with its ID and local time):\n{fence_user_input(conversation)}"
+            f"Conversation (user turns, each with its ID and local time, and Tabris's replies on TABRIS lines):\n{fence_user_input(conversation)}"
         )
     conversation_text = "\n".join(f"USER: {strip_time_stamp(turn)}" for turn in user_turns)
     known_text, profile_text = _known_text(known_facts), _profile_text(profile)

@@ -36,8 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def read_copy(copy: str, user_id: int, days: int) -> tuple[dict, list[tuple[float, str, int]], list[dict]]:
-    """Read one user's profile, replay turns, and facts from a database copy."""
+def read_copy(copy: str, user_id: int, days: int) -> tuple[dict, list[tuple[float, str, int, str]], list[dict]]:
+    """Read one user's profile, replay turns with their replies, and facts from a database copy."""
     uri = Path(copy).resolve().as_uri() + "?mode=ro&immutable=1"
     try:
         with closing(sqlite3.connect(uri, uri=True)) as connection:
@@ -59,8 +59,19 @@ def read_copy(copy: str, user_id: int, days: int) -> tuple[dict, list[tuple[floa
                         if (stamp := datetime.strptime(row["created_at"], "%Y-%m-%d %H:%M:%S")) >= start]
             if not selected:
                 raise ValueError("the selected window has no active turns")
+            all_messages = connection.execute(
+                "SELECT id, role, is_active, content FROM messages WHERE user_id=? ORDER BY created_at, id", (user_id,)
+            ).fetchall()
+            replies: dict[int, str] = {}
+            current_turn: int | None = None
+            for row in all_messages:
+                if row["role"] == "user":
+                    current_turn = row["id"] if row["is_active"] else None
+                elif row["role"] == "assistant" and row["is_active"] and current_turn is not None:
+                    replies[current_turn] = row["content"]
+                    current_turn = None
             first_time = selected[0][0]
-            turns = [(stamp.replace(tzinfo=timezone.utc).timestamp(), row["content"], row["id"])
+            turns = [(stamp.replace(tzinfo=timezone.utc).timestamp(), row["content"], row["id"], replies.get(row["id"], ""))
                      for stamp, row in selected]
             facts = [dict(row) for row in connection.execute(
                 "SELECT id, content FROM facts WHERE user_id=? AND created_at<? "
@@ -93,7 +104,7 @@ def estimate(prompts: list[str], price: tuple[float, float] | None) -> tuple[int
     return tokens_in, tokens_out, cost
 
 
-def _prompt(wording: str, turns: list[tuple[float, str, int]], indexes: list[int],
+def _prompt(wording: str, turns: list[tuple[float, str, int, str]], indexes: list[int],
             facts: list[dict], profile: dict) -> str:
     """Build the exact prompt a replay batch will send."""
     if wording == "short":
@@ -101,7 +112,9 @@ def _prompt(wording: str, turns: list[tuple[float, str, int]], indexes: list[int
         user_turns = [(turns[i][2], stamp_time(turns[i][1], datetime.fromtimestamp(turns[i][0], timezone.utc), zone))
                       for i in indexes]
         today = datetime.fromtimestamp(turns[indexes[-1]][0], timezone.utc).astimezone(ZoneInfo(zone)).date()
-        return distillation_prompt(user_turns, facts, profile, profile["language"], wording=wording, today=today)
+        replies = {turns[i][2]: turns[i][3] for i in indexes}
+        return distillation_prompt(user_turns, facts, profile, profile["language"], wording=wording, today=today,
+                                   replies=replies)
     return distillation_prompt([turns[i][1] for i in indexes], facts, profile, profile["language"])
 
 
@@ -133,7 +146,7 @@ def replay(
     model: str,
     profile: dict,
     start_facts: list[dict],
-    turns: list[tuple[float, str, int]],
+    turns: list[tuple[float, str, int, str]],
     closed: list[list[int]],
     wording: str = "today",
 ) -> dict:

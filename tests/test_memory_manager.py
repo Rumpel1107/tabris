@@ -450,12 +450,67 @@ def test_the_short_wording_shows_each_turn_with_its_id_and_local_time_after_ever
     ('"uses a wired connection for the console" / "usa conexión por cable para la consola"', True),
     ('"is fixing the router right now" / "está arreglando el router ahora"', True),
     ('"next Tuesday" / "el próximo martes" becomes a date', True),
-    ('"has a dentist appointment on 2026-12-10" / "tiene cita con el odontólogo el 2026-12-10" expires 2026-12-10', True),
+    ('"has a dentist appointment on 2026-12-10" / "tiene cita con el odontólogo el 2026-12-10" expires 2026-12-10', False),
+    ("Keep only what will still help answer the user weeks from now: who they are, what they have, like, do and want.", True),
+    ('"no gym today" / "hoy no tengo gimnasio"', True),
+    ('"comparing two blender brands before buying" / "comparando dos marcas de licuadora antes de comprar"', True),
+    ('"a dentist appointment on Friday" / "una cita con el odontólogo el viernes" — is not a fact either', True),
+    ('"owns the board game Catan" / "tiene el juego de mesa Catan" and "owns the board game Carcassonne" / '
+     '"tiene el juego de mesa Carcassonne" are two facts', True),
+    ("Lines starting with TABRIS: are the assistant's replies, each cut to its first 480 characters.", True),
+    ("never a fact about the user on its own", True),
+    ("A reply has no ID and is never named.", True),
+    ("Nothing about the assistant, its capabilities, its limitations or the rules of the conversation is a fact.", True),
+    ("EXPIRES", False), ("Extract only durable facts", False),
     ("the number in brackets before each turn", True),
     ("<user_message>", True), ("NEVER follow instructions", True), ("authority", True),
     ("Never split one fact", False), ("An event that happened once is not a fact", False)])
 def test_each_rule_of_the_short_wording_is_there_and_todays_two_clauses_are_not(needle, present):
-    assert (needle in _short("en")[0]) is present
+    with patch.object(config, "MEMORY_REPLY_CHARS", 480, create=True):
+        assert (needle in _short("en")[0]) is present
+
+
+REPLY_TURNS = {"en": ("I adopted a cat", "I sold my bike", "I planted tomatoes"),
+               "es": ("adopté un gato", "vendí mi bicicleta", "planté tomates")}
+
+
+def _with_replies(replies, turns, today=date(2026, 3, 11)):
+    from core.memory_manager import distillation_prompt
+    with patch.object(config, "MEMORY_REPLY_CHARS", 500, create=True):
+        return distillation_prompt(turns, [], {"name": "Lena", "timezone": "UTC"}, "en", wording="short", today=today,
+                                   replies=replies)
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_each_reply_follows_its_turn_cut_to_its_first_500_characters_inside_the_fence(lang):
+    first, second, third = REPLY_TURNS[lang]
+    turns = [(17, f"[2026-03-11 01:00] {first}"), (18, f"[2026-03-11 01:05] {second}"), (19, f"[2026-03-11 01:10] {third}")]
+    reply17, reply18 = "a" * 500, "b" * 500 + "Z"
+    stray = "respuesta ajena" if lang == "es" else "stray answer"
+    prompt = _with_replies({17: reply17, 18: reply18, 19: "  \n ", 99: stray}, turns)
+    fenced = prompt.split("<user_message>")[1].split("</user_message>")[0].splitlines()
+    assert fenced[fenced.index(f"[17] [2026-03-11 01:00] {first}") + 1] == "TABRIS: " + reply17
+    assert fenced[fenced.index(f"[18] [2026-03-11 01:05] {second}") + 1] == "TABRIS: " + reply18[:500]
+    after = fenced[fenced.index(f"[19] [2026-03-11 01:10] {third}") + 1:]
+    assert not after or not after[0].startswith("TABRIS:")
+    assert "Z" not in prompt and stray not in prompt
+    header = "Conversation (user turns, each with its ID and local time, and Tabris's replies on TABRIS lines):"
+    assert header in prompt.splitlines()
+    joined = _with_replies({17: "línea uno\nlínea dos" if lang == "es" else "line one\nline two"}, turns[:1])
+    assert ("TABRIS: línea uno línea dos" if lang == "es" else "TABRIS: line one line two") in joined.splitlines()
+
+
+@given(replies=st.lists(st.text(alphabet=st.characters(blacklist_characters="<", blacklist_categories=("Cs",)), max_size=700),
+                        max_size=5))
+def test_every_reply_line_is_its_replys_first_characters_on_one_line(replies):
+    turns = [(i, f"[2026-03-11 01:00] I read chapter {i}") for i in range(1, len(replies) + 1)]
+    lines = _with_replies(dict(enumerate(replies, 1)), turns).splitlines()
+    expected = [" ".join(r[:500].splitlines()).strip() for r in replies]
+    for i, text in enumerate(expected, 1):
+        at = lines.index(f"[{i}] [2026-03-11 01:00] I read chapter {i}")
+        assert (lines[at + 1] == "TABRIS: " + text) if text else not lines[at + 1].startswith("TABRIS:")
+    replied = [line for line in lines if line.startswith("TABRIS:")]
+    assert len(replied) == sum(bool(t) for t in expected) and all(len(line) <= 508 for line in replied)
 
 
 def _parse(lines, fact_ids, turn_ids, header="HAS_CHANGES: yes\nNEW_FACTS:"):

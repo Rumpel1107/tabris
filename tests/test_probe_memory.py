@@ -348,3 +348,58 @@ def test_a_copy_whose_turns_close_no_batch_is_refused_before_any_call(tmp_path, 
     client.assert_not_called()
     assert len(capsys.readouterr().err.strip().splitlines()) == 1
     assert not (tmp_path / "report.json").exists()
+
+
+def test_each_turn_carries_the_first_active_reply_that_follows_it(tmp_path):
+    from tools.probe_memory import read_copy
+    db, user = _copy(tmp_path, count=0)
+    other = create_user(db, "Mara", "en")
+    rows = [("user", "I adopted a cat", 1), ("assistant", "Qué bien, un gato", 1), ("user", "vendí mi bicicleta", 1),
+            ("user", "I planted tomatoes", 1), ("assistant", "Suena delicioso", 1), ("assistant", "Anything else?", 1),
+            ("user", "estoy cansado", 0), ("assistant", "Descansa", 1), ("user", "I baked bread", 1),
+            ("assistant", "Smells good", 0)]
+    for i, (role, content, active) in enumerate(rows):
+        _msg(db, user, content, _at(minutes=i), role, active)
+        _msg(db, other, f"ajeno {i}", _at(minutes=i), role)
+    turns = read_copy(db, user, 15)[1]
+    assert [(t[1], t[3]) for t in turns] == [
+        ("I adopted a cat", "Qué bien, un gato"), ("vendí mi bicicleta", ""), ("I planted tomatoes", "Suena delicioso"),
+        ("I baked bread", "")]
+
+
+def _reply_copy(tmp_path, lang):
+    db, user = _replay_copy(tmp_path, lang, count=0)
+    base = ("Muy bien. " if lang == "es" else "Very good. ") * 50
+    reply = base[:499] + "." + "ZMARK" * 20
+    assert len(reply) == 600 and reply[499] == "." and reply[0] != " " and reply[498] != " "
+    for i, text in enumerate((reply, "Anotado" if lang == "es" else "Noted", None)):
+        _msg(db, user, TURNS[i], _at(seconds=1300 * i))
+        if text:
+            _msg(db, user, text, _at(seconds=1300 * i), "assistant")
+    return db, user, reply
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_the_short_replay_shows_each_reply_after_its_turn_and_a_said_naming_a_reply_is_dropped(tmp_path, capsys, lang):
+    db, user, reply = _reply_copy(tmp_path, lang)
+    ids = _ids(db, user)
+    fact = STORY[lang][1]
+    answers = {ONE: [ADD.format(f"{fact} | SAID: {ids[1]}"), "HAS_CHANGES: no"]}
+    code, seen, _ = _go(db, user, tmp_path, answers, extra=SHORT)
+    assert code == 0
+    lines = seen[0][1].splitlines()
+    at = lines.index(f"[{ids[0]}] [2026-03-10 12:00] {TURNS[0]}")
+    assert lines[at + 1] == "TABRIS: " + reply[:500]
+    assert not any("ZMARK" in prompt for _, prompt in seen)
+    out, report = capsys.readouterr().out, (tmp_path / "report.json").read_text()
+    assert [line for line in out.splitlines() if line.startswith(f"{ONE}: batches")][-1].endswith(", dropped 1")
+    assert f"  > {fact} | said - | replaces: - | restates: - | expires: -" in report.splitlines()
+    assert not any(text in report + out for text in (reply[:30], "Anotado", "Noted"))
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_guard_todays_wording_replay_never_carries_a_reply(tmp_path, lang):
+    db, user, reply = _reply_copy(tmp_path, lang)
+    code, seen, _ = _go(db, user, tmp_path, {ONE: ["HAS_CHANGES: no", "HAS_CHANGES: no"]})
+    assert code == 0 and seen
+    assert not any(reply[:30] in prompt or "TABRIS:" in prompt or "Anotado" in prompt or "Noted" in prompt for _, prompt in seen)
