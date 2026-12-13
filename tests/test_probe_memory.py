@@ -384,18 +384,71 @@ def test_the_short_replay_shows_each_reply_after_its_turn_and_a_said_naming_a_re
     assert not any(text in report + out for text in (reply[:30], "Anotado", "Noted"))
 
 
-@pytest.mark.parametrize("kind", ["missing-directory", "existing-directory"])
+@pytest.mark.parametrize("kind", ["missing-directory", "existing-directory", "pipe", "dangling-link"])
 def test_a_report_that_is_not_a_file_in_an_existing_directory_is_refused_before_any_read(tmp_path, capsys, kind):
     from tools.probe_memory import main
     db, user = _copy(tmp_path)
     (tmp_path / "reports").mkdir()
     report = str(tmp_path / "nowhere" / "report.json") if kind == "missing-directory" else str(tmp_path / "reports")
+    if kind == "pipe":
+        os.mkfifo(tmp_path / "reports" / "pipe")
+        report = str(tmp_path / "reports" / "pipe")
+    if kind == "dangling-link":
+        os.symlink(tmp_path / "gone.json", tmp_path / "reports" / "link.json")
+        report = str(tmp_path / "reports" / "link.json")
     before = sorted(os.listdir(tmp_path))
-    with patch("tools.probe_memory.replay", create=True) as replay:
+    with patch.multiple("config", MEMORY_TRIGGER_EXCHANGES=15, MEMORY_TRIGGER_SECONDS=1200), \
+            patch("tools.probe_memory.replay", create=True, side_effect=AssertionError("replayed")) as replay:
         assert main([db, str(user), "--run", "--report", report, "--models", "acme/probe-one"]) == 2
     captured = capsys.readouterr()
     assert captured.err == "report path must be a file in an existing directory\n" and captured.out == ""
     assert not replay.called and sorted(os.listdir(tmp_path)) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root passes os.access")
+@pytest.mark.parametrize("kind", ["read-only-file", "read-only-folder", "unsearchable-folder"])
+def test_a_report_that_cannot_be_written_is_refused_before_any_read(tmp_path, capsys, kind):
+    from tools.probe_memory import main
+    db, user = _copy(tmp_path)
+    folder = tmp_path / "out"
+    folder.mkdir()
+    report = folder / "report.json"
+    if kind == "read-only-file":
+        report.write_text("old")
+        report.chmod(0o400)
+    else:
+        folder.chmod(0o500 if kind == "read-only-folder" else 0o600)
+    try:
+        with patch.multiple("config", MEMORY_TRIGGER_EXCHANGES=15, MEMORY_TRIGGER_SECONDS=1200), \
+                patch("tools.probe_memory.replay", create=True, side_effect=AssertionError("replayed")) as replay:
+            assert main([db, str(user), "--run", "--report", str(report), "--models", "acme/probe-one"]) == 2
+    finally:
+        folder.chmod(0o700)
+        if report.exists():
+            report.chmod(0o600)
+    captured = capsys.readouterr()
+    assert captured.err == "report path is not writable\n" and captured.out == ""
+    assert not replay.called
+    assert (report.read_text() == "old") if kind == "read-only-file" else not report.exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root passes os.access")
+def test_guard_a_writable_report_in_a_read_only_folder_is_accepted(tmp_path, capsys):
+    from tools.probe_memory import main
+    db, user = _copy(tmp_path)
+    folder = tmp_path / "out"
+    folder.mkdir()
+    report = folder / "report.json"
+    report.write_text("old")
+    report.chmod(0o600)
+    folder.chmod(0o500)
+    try:
+        with patch.multiple("config", MEMORY_TRIGGER_EXCHANGES=15, MEMORY_TRIGGER_SECONDS=1200):
+            assert main([db, str(user), "--report", str(report)]) == 0
+    finally:
+        folder.chmod(0o700)
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[0] == "turns 16, batches 1, pending 1" and captured.err == ""
 
 
 def test_the_estimate_runs_without_a_report_path(tmp_path, capsys):

@@ -2,11 +2,13 @@ import argparse
 import config
 import json
 import logging
+import os
 import re
 import statistics
 import sys
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from core.conversation import TURN_TOOLS
@@ -146,6 +148,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     """Run the selected lot and report outcomes, errors, latency and tokens."""
     args = build_parser().parse_args(argv)
+    if args.persona and (not Path(args.persona).is_file() or not os.access(args.persona, os.R_OK)):
+        print("persona path must be a readable file", file=sys.stderr)
+        return 2
     client = _client(args.provider)
     role = config.AGENT_ROLES["general"]
     hits, misses, times, errors = {}, [], [], []

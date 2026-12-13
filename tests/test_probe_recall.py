@@ -257,3 +257,31 @@ def test_guard_the_recall_lot_stays_the_default(monkeypatch, capsys):
         probe_recall.stamp_time(case["text"], probe_recall.NOW, probe_recall.TIMEZONE) for case in probe_recall.CASES]
     out = capsys.readouterr().out
     assert all(kind in out for kind in ("words", "date", "other"))
+
+
+@pytest.mark.parametrize("lot", ["recall", "offer"])
+@pytest.mark.parametrize("kind", ["missing", "unreadable"])
+def test_a_persona_that_is_not_a_readable_file_is_refused_before_any_call(monkeypatch, tmp_path, capsys, kind, lot):
+    path = tmp_path / ("nowhere.md" if kind == "missing" else "persona.md")
+    if kind == "unreadable":
+        if os.geteuid() == 0:
+            pytest.skip("root reads any file")
+        path.write_text("persona")
+        path.chmod(0o000)
+    called = []
+    monkeypatch.setattr(probe_recall, "_client", lambda provider: called.append("client"))
+    monkeypatch.setattr(probe_recall, "_create", lambda *args, **kwargs: called.append("create"))
+    try:
+        assert probe_recall.main(["deepseek", "deepseek-chat", "--lot", lot, "--persona", str(path)]) == 2
+    finally:
+        path.chmod(0o600) if path.exists() else None
+    captured = capsys.readouterr()
+    assert captured.err == "persona path must be a readable file\n" and captured.out == ""
+    assert called == []
+
+
+def test_guard_an_empty_persona_keeps_the_committed_one(monkeypatch):
+    sent = _record(monkeypatch, lambda n: _reply("ok"))
+    assert probe_recall.main(["deepseek", "deepseek-chat", "--persona", ""]) == 0
+    assert len(sent) == len(probe_recall.CASES)
+    assert all(probe_recall.load_persona() in messages[0]["content"] for messages in sent)

@@ -233,8 +233,16 @@ def main(argv=None) -> int:
         return 2
     if args.report:
         report_path = Path(args.report)
-        if not report_path.parent.is_dir() or report_path.is_dir():
+        report_exists = report_path.exists()
+        if (not report_path.parent.is_dir()
+                or (report_exists and not report_path.is_file())
+                or (report_path.is_symlink() and not report_exists)):
             print("report path must be a file in an existing directory", file=sys.stderr)
+            return 2
+        if not os.access(
+                report_path if report_exists else report_path.parent,
+                os.W_OK if report_exists else os.W_OK | os.X_OK):
+            print("report path is not writable", file=sys.stderr)
             return 2
     if args.run and not args.report:
         print("--run needs --report, a path outside the repository", file=sys.stderr)

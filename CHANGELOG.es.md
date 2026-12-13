@@ -2,7 +2,7 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
-## [Unreleased]
+## [v0.2.9] — 2026-12-13
 
 ### Corregido
 - Una pasada de memoria cuya respuesta nombraba un id malformado ya no pierde todos los hechos de la tanda: ese id se descarta y el resto se guarda (DEF-25).
