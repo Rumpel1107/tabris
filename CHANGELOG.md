@@ -8,6 +8,9 @@ in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent deta
 
 ## [Unreleased]
 
+### Changed
+- What Tabris learns about you is kept as short facts, one subject each, read from your messages and the first 500 characters of its replies; an old fact is replaced only when you contradict it, and the export of your data shows which fact replaced it, when, and the message that said it. Memory now tries `deepseek:deepseek-chat`, then `thinkingmachines/inkling-2-small`, then `openai/gpt-6-luna` (`z-ai/glm-5.2` leaves it), and one pass may add up to 10 facts.
+
 ## [v0.2.7] — 2026-12-04
 
 ### Added

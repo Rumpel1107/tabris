@@ -209,3 +209,49 @@ def test_rule_each_message_is_whole_or_cut_and_the_input_is_untouched(system, re
             assert out["content"] == cut(orig["content"], limit)
             assert len(out["content"]) <= max(limit, 0)
     assert history == before
+
+
+ID_TEXTS = {"en": ("I moved to Porto", "Great, noted.", "I adopted a cat", "Lovely!"),
+            "es": ("Me mudé a Porto", "¡Qué bien!", "Adopté un gato", "¡Qué lindo!")}
+
+
+def _with_ids(history):
+    return [{**m, "id": i} if m["role"] != "system" else m for i, m in enumerate(history, 1)]
+
+
+@pytest.mark.parametrize("language", ["en", "es"])
+def test_a_message_id_never_reaches_the_model_whole_or_cut(monkeypatch, language):
+    first, long_reply, second, last = ID_TEXTS[language]
+    monkeypatch.setattr(config, "HISTORY_MESSAGE_MAX_CHARS", 100)
+    history = _with_ids(msgs(("system", "s"), ("user", first), ("assistant", long_reply + " x" * 80),
+                             ("user", second), ("assistant", last + " y" * 80)))
+    before = copy.deepcopy(history)
+
+    sent = build_messages(history)
+
+    assert [m["content"] for m in sent[2:3]] == [cut(history[2]["content"], 100)]
+    assert sent[4]["content"] == history[4]["content"]
+    assert len(sent) == 5 and all("id" not in m for m in sent)
+    assert history == before
+
+
+@pytest.mark.parametrize("language", ["en", "es"])
+def test_a_message_id_never_reaches_the_model_through_a_turn(tmp_path, monkeypatch, language):
+    first, reply, second, last = ID_TEXTS[language]
+    db_path = str(tmp_path / "w.db")
+    init_db(db_path)
+    session = _session_with(db_path, language)
+    session.conversation_history += _with_ids(msgs(("user", first), ("assistant", reply)))[0:2]
+    calls = []
+
+    def chat(role, messages, tools=None, tool_choice=None):
+        calls.append([dict(m) for m in messages])
+        return providers.ChatResponse(content=last, tool_calls=None)
+
+    monkeypatch.setattr("core.conversation.providers.chat", chat)
+    handle_turn(session, second, "general", db_path)
+
+    assert calls and all("id" not in m for call in calls for m in call)
+    sent = [m["content"] for m in calls[0]][1:4]
+    assert sent[:2] == [first, reply] and sent[2].endswith(second)
+    assert [m.get("id") for m in session.conversation_history[1:3]] == [1, 2]

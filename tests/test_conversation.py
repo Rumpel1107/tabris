@@ -16,7 +16,7 @@ from config import MEMORY_TRIGGER_EXCHANGES, MEMORY_TRIGGER_SECONDS
 from core import providers
 from core.conversation import build_messages, FORGET_FACT_TOOL, handle_turn, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, route_message, run_in_background, safe_handle_turn, should_trigger_memory, undo_last_turn, UPDATE_PROFILE_TOOL, WEB_FETCH_TOOL, WEB_SEARCH_TOOL
 from core.db import create_user, get_facts, get_messages, get_user, init_db, register_user_channel, save_fact, save_message, update_user_profile, _connect
-from core.memory_manager import MemoryChanges
+from core.memory_manager import Distillation, DistilledFact
 from core.onboarding import ResolvedLocation
 from core.prompt import format_date
 from core.session import Session
@@ -170,15 +170,16 @@ class TestHandleTurn(unittest.TestCase):
         reply = handle_turn(self.session, "Hola", "general", self.db_path)
 
         self.assertEqual(reply, "Respuesta de Tabris")
+        stored = get_messages(self.db_path, self.user_id)
         self.assertEqual(self.session.conversation_history[-2]["role"], "user")
         self.assertTrue(self.session.conversation_history[-2]["content"].endswith("] Hola"))
+        self.assertEqual(self.session.conversation_history[-2]["id"], stored[0]["id"])
         self.assertEqual(
             self.session.conversation_history[-1],
-            {"role": "assistant", "content": "Respuesta de Tabris"},
+            {"role": "assistant", "content": "Respuesta de Tabris", "id": stored[-1]["id"]},
         )
         self.assertEqual(self.session.exchange_count, 1)
 
-        stored = get_messages(self.db_path, self.user_id)
         contents = [m["content"] for m in stored]
         self.assertIn("Hola", contents)
         self.assertIn("Respuesta de Tabris", contents)
@@ -237,13 +238,13 @@ class TestHandleTurn(unittest.TestCase):
         self.assertEqual(get_messages(self.db_path, self.user_id), [])
 
     @patch("core.conversation.run_in_background", side_effect=lambda work: work())
-    @patch("core.conversation.memory_manager.apply_memory_changes")
+    @patch("core.conversation.memory_manager.apply_distillation")
     @patch("core.conversation.memory_manager.analyze_memory")
     @patch("core.conversation.providers.chat")
     @patch("core.conversation.should_trigger_memory", return_value=True)
     def test_fires_memory_trigger_and_resets_counters(self, mock_trigger, mock_chat, mock_analyze, mock_apply, mock_background):
         mock_chat.return_value = providers.ChatResponse(content="Respuesta de Tabris", tool_calls=None)
-        mock_analyze.return_value = MemoryChanges(new_facts=["algo"], retire_ids=[])
+        mock_analyze.return_value = Distillation([DistilledFact("algo", None, [], [], None)])
 
         handle_turn(self.session, "Hola", "general", self.db_path)
 
@@ -256,13 +257,14 @@ class TestHandleTurn(unittest.TestCase):
             len(self.session.conversation_history),
         )
 
-    @patch("core.conversation.memory_manager.apply_memory_changes")
+    @patch("core.conversation.run_in_background", side_effect=lambda work: work())
+    @patch("core.conversation.memory_manager.apply_distillation")
     @patch("core.conversation.memory_manager.analyze_memory")
     @patch("core.conversation.providers.chat")
     @patch("core.conversation.should_trigger_memory", return_value=True)
-    def test_rejected_memory_pass_is_silent_to_user_and_skips_apply(self, mock_trigger, mock_chat, mock_analyze, mock_apply):
+    def test_rejected_memory_pass_is_silent_to_user_and_skips_apply(self, mock_trigger, mock_chat, mock_analyze, mock_apply, mock_background):
         mock_chat.return_value = providers.ChatResponse(content="Respuesta de Tabris", tool_calls=None)
-        mock_analyze.return_value = MemoryChanges(rejected=True)
+        mock_analyze.return_value = Distillation([], rejected=True)
 
         reply = handle_turn(self.session, "Hola", "general", self.db_path)
 

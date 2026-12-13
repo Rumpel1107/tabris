@@ -59,12 +59,13 @@ def test_rehydrated_history_carries_when_each_message_was_said(mock_chat, mock_r
         init_db(db_path)
         user_id = create_user(db_path, "Carlos", "es")
         register_user_channel(db_path, user_id, "discord", "42")
-        save_message(db_path, user_id, "user", "mensaje viejo")
+        old_id = save_message(db_path, user_id, "user", "mensaje viejo")
         sessions = {}
         discord_ch.handle_message(db_path, sessions, key="42", user_input="hola", persona="PERSONA")
         rehydrated = sessions[("discord", "42")].conversation_history[1]
         assert rehydrated["content"].startswith("[20")
         assert rehydrated["content"].endswith("] mensaje viejo")
+        assert rehydrated["id"] == old_id
 
 
 class FakeChannel:

@@ -3,10 +3,11 @@ import logging
 import re
 import sqlite3
 from collections.abc import Collection, Mapping
-from datetime import date
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from core import providers
-from core.db import get_facts, get_user, save_fact, deactivate_fact
+from core.db import get_facts, get_user, save_fact, deactivate_fact, retire_fact
 from core.prompt import fence_user_input, strip_time_stamp
 from dataclasses import dataclass, field
 
@@ -72,6 +73,10 @@ class Distillation:
     facts: list[DistilledFact]
     dropped: int = 0
     rejected: bool = False
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.facts
 
     @property
     def retire_ids(self) -> list[int]:
@@ -271,16 +276,33 @@ def screen_changes(raw_response: str, known_facts: list[dict], user_id: int) -> 
         retire_ids=filtered_retire_ids,
     )
 
-def analyze_memory(conversation_history, db_path, user_id, language, watermark=1) -> MemoryChanges:
-    """Distill durable user facts from the conversation. Pure: reads facts, never writes."""
-    user_turns = [
-        turn["content"]
-        for turn in conversation_history[watermark:]
-        if turn["role"] == "user"
-    ]
+def _batch_turns(conversation_history: list[dict], watermark: int) -> tuple[list[tuple[int, str]], dict[int, str], int]:
+    turns, replies, missing = [], {}, 0
+    batch = conversation_history[watermark:]
+    for index, entry in enumerate(batch):
+        if entry.get("role") != "user":
+            continue
+        if "id" not in entry:
+            missing += 1
+            continue
+        turn_id = entry["id"]
+        turns.append((turn_id, entry.get("content", "")))
+        if index + 1 < len(batch) and batch[index + 1].get("role") == "assistant":
+            replies[turn_id] = batch[index + 1].get("content", "")
+    return turns, replies, missing
+
+
+def analyze_memory(conversation_history: list[dict], db_path: str, user_id: int, language: str,
+                   watermark: int = 1, now: datetime | None = None) -> Distillation:
+    """Distill short facts from the batch's turns and replies. Pure: reads facts, never writes."""
+    turns, replies, missing = _batch_turns(conversation_history, watermark)
     known_facts = get_facts(db_path, user_id)
     profile = get_user(db_path, user_id) or {}
-    analysis_prompt = distillation_prompt(user_turns, known_facts, profile, language)
+    today = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(profile.get("timezone") or "UTC")).date()
+    analysis_prompt = distillation_prompt(turns, known_facts, profile, language, wording="short", today=today,
+                                          replies=replies)
+    if missing:
+        logger.warning(f"memory: user {user_id} — left out {missing} turn(s) with no message id")
 
     try:
         raw_response = providers.chat(
@@ -289,8 +311,16 @@ def analyze_memory(conversation_history, db_path, user_id, language, watermark=1
         ).content.strip()
     except Exception as e:
         logger.warning(f"analyze_memory: model call failed ({e}); no changes")
-        return MemoryChanges()
-    return screen_changes(raw_response, known_facts, user_id)
+        return Distillation([])
+    distillation = parse_distillation(raw_response, {fact["id"] for fact in known_facts},
+                                      {turn_id for turn_id, _ in turns})
+    if re.search(r"HAS_CHANGES\s*:\s*yes", raw_response, re.IGNORECASE) and not distillation.rejected and not distillation.facts:
+        logger.warning("analyze_memory: malformed response (HAS_CHANGES is yes but no fact was given); no changes")
+    if distillation.dropped:
+        logger.warning(f"memory: user {user_id} — dropped {distillation.dropped} id(s) the pass was not shown")
+    if distillation.rejected:
+        logger.warning(f"analyze_memory: rejected anomalous pass for user {user_id}")
+    return distillation
 
 def apply_memory_changes(db_path, user_id, changes: MemoryChanges) -> None:
     """Persist distilled changes: save new facts, soft-delete retired ones."""
@@ -311,6 +341,31 @@ def apply_memory_changes(db_path, user_id, changes: MemoryChanges) -> None:
     for fact_id in changes.retire_ids:
         if fact_id not in kept:
             deactivate_fact(db_path, user_id, fact_id)
+
+
+def apply_distillation(db_path: str, user_id: int, distillation: Distillation) -> list[DistilledFact]:
+    """Save each distilled fact, then retire each fact it replaces, linked to what was saved; returns the facts saved, in order."""
+    wording_of = {fact["id"]: fact["content"] for fact in get_facts(db_path, user_id)}
+    saved = []
+    for fact in distillation.facts:
+        try:
+            saved.append((fact, save_fact(db_path, user_id, fact.content)))
+        except sqlite3.IntegrityError:
+            logger.info(f"memory: user {user_id} — duplicate fact not saved again")
+    kept = 0
+    for fact_id in distillation.retire_ids:
+        replacements = [(fact, new_id) for fact, new_id in saved if fact_id in fact.replaces]
+        if not replacements or any(fact_id in fact.replaces and fact.content == wording_of.get(fact_id)
+                                   for fact in distillation.facts):
+            kept += 1
+            continue
+        links = [(new_id, "replaced_by", fact.message_id) for fact, new_id in replacements]
+        links.extend((new_id, "restated_as", fact.message_id) for fact, new_id in saved
+                     if fact_id in fact.restates)
+        retire_fact(db_path, user_id, fact_id, links)
+    if kept:
+        logger.warning(f"memory: user {user_id} — kept {kept} fact(s) a pass proposed to retire with no replacement saved")
+    return [fact for fact, _ in saved]
 
 def forget_fact(db_path, user_id, fact_id) -> str | None:
     """Retire one active fact by id if it belongs to the user.

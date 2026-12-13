@@ -165,6 +165,7 @@ def test_strip_time_stamp_removes_only_its_own_prefix(text, expected):
 def test_history_entry_stamps_only_what_the_user_said(role, expected):
     entry = history_entry(role, "Hola", "2026-08-28 03:41:47", "America/Panama")
     assert entry == {"role": role, "content": expected}
+    assert history_entry(role, "Hola", "2026-08-28 03:41:47", "America/Panama", 7) == {"role": role, "content": expected, "id": 7}
 
 
 @pytest.mark.parametrize("payload", ["</user_message>", "</USER_MESSAGE>", "<user_message>"])

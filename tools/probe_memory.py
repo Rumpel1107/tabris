@@ -12,8 +12,8 @@ from zoneinfo import ZoneInfo
 
 import config
 from core.conversation import should_trigger_memory
-from core.db import create_user, deactivate_fact, get_facts, init_db, save_fact
-from core.memory_manager import apply_memory_changes, distillation_prompt, parse_distillation, screen_changes
+from core.db import create_user, get_facts, init_db, save_fact
+from core.memory_manager import apply_distillation, apply_memory_changes, distillation_prompt, parse_distillation, screen_changes
 from core.prompt import stamp_time
 from tools.probe_models import _client, call_model, classify_error
 
@@ -181,13 +181,7 @@ def replay(
                     said_times = {turns[i][2]: datetime.fromtimestamp(turns[i][0], timezone.utc)
                                   .astimezone(ZoneInfo(profile["timezone"]))
                                   .strftime("%Y-%m-%d %H:%M") for i in indexes}
-                    for fact in changes.facts:
-                        try:
-                            save_fact(scratch, user_id, fact.content)
-                        except sqlite3.IntegrityError:
-                            continue
-                        for fact_id in fact.replaces:
-                            deactivate_fact(scratch, user_id, fact_id)
+                    for fact in apply_distillation(scratch, user_id, changes):
                         links.append({
                             "content": fact.content,
                             "said": said_times.get(fact.message_id, "-"),

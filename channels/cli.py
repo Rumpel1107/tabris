@@ -56,7 +56,7 @@ def chat():
     user_row = get_user(db_path, session.user_id)
     user_timezone = user_row["timezone"] if user_row else "UTC"
     session.conversation_history = [
-        history_entry(message["role"], message["content"], message["created_at"], user_timezone)
+        history_entry(message["role"], message["content"], message["created_at"], user_timezone, message["id"])
         for message in past_messages
     ]
 
@@ -72,8 +72,8 @@ def chat():
 
         if role == "exit":
             if session.last_analyzed_index < len(session.conversation_history):
-                changes = memory_manager.analyze_memory(session.conversation_history, db_path, session.user_id, language=session.language, watermark=session.last_analyzed_index)
-                memory_manager.apply_memory_changes(db_path, session.user_id, changes)
+                distillation = memory_manager.analyze_memory(session.conversation_history, db_path, session.user_id, language=session.language, watermark=session.last_analyzed_index)
+                memory_manager.apply_distillation(db_path, session.user_id, distillation)
             break
 
         reply = safe_handle_turn(session, user_input, role, db_path, persona)

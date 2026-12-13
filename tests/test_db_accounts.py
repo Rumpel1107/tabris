@@ -207,7 +207,8 @@ def _rows_of_user(db_path, user_id):
         return {
             table: conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {column}=?", (user_id,)).fetchone()[0]
             for table, column in (("users", "id"), ("facts", "user_id"), ("instructions", "user_id"),
-                                  ("messages", "user_id"), ("user_channels", "user_id"), ("link_codes", "user_id"))
+                                  ("messages", "user_id"), ("user_channels", "user_id"), ("link_codes", "user_id"),
+                                  ("fact_links", "user_id"))
         }
 
 
@@ -215,10 +216,13 @@ def test_delete_user_completely_leaves_no_row_in_any_table(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
     user_id = create_user_with_channel(db_path, "Ana", "discord", "key-1")
-    save_fact(db_path, user_id, "likes tea")
+    from core.db import retire_fact
+    old_id, new_id = save_fact(db_path, user_id, "likes tea"), save_fact(db_path, user_id, "likes coffee")
     save_instruction(db_path, user_id, "answer briefly")
     save_message(db_path, user_id, "user", "hola")
     create_link_code(db_path, user_id)
+    retire_fact(db_path, user_id, old_id, [(new_id, "replaced_by", None)])
+    assert _rows_of_user(db_path, user_id)["fact_links"] == 1
 
     delete_user_completely(db_path, user_id)
 
@@ -236,7 +240,7 @@ def test_delete_user_completely_touches_nobody_else(tmp_path):
 
     delete_user_completely(db_path, leaving)
 
-    assert _rows_of_user(db_path, staying) == {"users": 1, "facts": 1, "instructions": 0, "messages": 1, "user_channels": 1, "link_codes": 0}
+    assert _rows_of_user(db_path, staying) == {"users": 1, "facts": 1, "instructions": 0, "messages": 1, "user_channels": 1, "link_codes": 0, "fact_links": 0}
 
 
 class _ConnectionFailingOnTheUserRow:
@@ -273,7 +277,7 @@ def test_delete_user_completely_is_all_or_nothing(tmp_path):
         with pytest.raises(sqlite3.OperationalError):
             delete_user_completely(db_path, user_id)
 
-    assert _rows_of_user(db_path, user_id) == {"users": 1, "facts": 1, "instructions": 0, "messages": 0, "user_channels": 1, "link_codes": 0}
+    assert _rows_of_user(db_path, user_id) == {"users": 1, "facts": 1, "instructions": 0, "messages": 0, "user_channels": 1, "link_codes": 0, "fact_links": 0}
 
 
 def test_an_account_erased_by_the_code_of_an_earlier_tag_takes_its_instructions_with_it(tmp_path):

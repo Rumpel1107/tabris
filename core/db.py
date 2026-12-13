@@ -63,6 +63,18 @@ def init_db(db_path):
                 is_active  INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
+
+            -- message_id has no foreign key: the 30-day purge deletes messages, the link keeps its date (question 7)
+            -- ON DELETE CASCADE: the account erase of a tag before 35g does not know this table
+            CREATE TABLE IF NOT EXISTS fact_links (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                fact_id         INTEGER NOT NULL REFERENCES facts(id) ON DELETE CASCADE,
+                related_fact_id INTEGER NOT NULL REFERENCES facts(id) ON DELETE CASCADE,
+                relation        TEXT NOT NULL,
+                message_id      INTEGER,
+                created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+            );
             
             CREATE TABLE IF NOT EXISTS user_channels (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -275,13 +287,24 @@ def update_user_profile(db_path, user_id, name=None, language=None, location=Non
         )
         conn.commit()
 
-def deactivate_fact(db_path, user_id, fact_id):
+def retire_fact(db_path: str, user_id: int, fact_id: int, links: list[tuple[int, str, int | None]]) -> bool:
+    """Retire one active fact of the user and record what replaced it, in one transaction."""
     with contextlib.closing(_connect(db_path)) as conn:
-        conn.execute(
-            "UPDATE facts SET is_active=0, retired_at=datetime('now') WHERE id=? AND user_id=?",
-            (fact_id, user_id)
-        )
-        conn.commit()
+        with conn:
+            update = conn.execute(
+                "UPDATE facts SET is_active=0, retired_at=datetime('now') WHERE id=? AND user_id=? AND is_active=1",
+                (fact_id, user_id)
+            )
+            if update.rowcount == 0:
+                return False
+            conn.executemany(
+                "INSERT INTO fact_links (user_id, fact_id, related_fact_id, relation, message_id) VALUES (?, ?, ?, ?, ?)",
+                [(user_id, fact_id, related_id, relation, message_id) for related_id, relation, message_id in links]
+            )
+            return True
+
+def deactivate_fact(db_path, user_id, fact_id):
+    retire_fact(db_path, user_id, fact_id, [])
 
 def deactivate_user(db_path: str, user_id: int) -> None:
     """Mark a user as deactivated and expire any unused link code of theirs, atomically."""
@@ -327,6 +350,7 @@ def delete_user_completely(db_path: str, user_id: int) -> None:
             conn.execute("DELETE FROM link_codes WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM user_channels WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM messages WHERE user_id=?", (user_id,))
+            conn.execute("DELETE FROM fact_links WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM facts WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM instructions WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM users WHERE id=?", (user_id,))
@@ -422,12 +446,16 @@ def get_user_records(db_path: str, user_id: int) -> dict:
         messages = conn.execute(
             "SELECT * FROM messages WHERE user_id=? ORDER BY id", (user_id,)
         ).fetchall()
+        fact_links = conn.execute(
+            "SELECT * FROM fact_links WHERE user_id=? ORDER BY id", (user_id,)
+        ).fetchall()
         return {
             "user": dict(user) if user else None,
             "channels": [row["channel"] for row in channels],
             "facts": [dict(row) for row in facts],
             "instructions": [dict(row) for row in instructions],
             "messages": [dict(row) for row in messages],
+            "fact_links": [dict(row) for row in fact_links],
         }
 
 def find_user_by_key(db_path, channel, key):

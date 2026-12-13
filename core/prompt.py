@@ -139,12 +139,16 @@ def strip_time_stamp(text: str) -> str:
     return re.sub(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\] ", "", text)
 
 
-def history_entry(role: str, content: str, created_at: str, timezone: str) -> dict:
+def history_entry(role: str, content: str, created_at: str, timezone: str, message_id: int | None = None) -> dict:
     """One history message; only the user's turns carry a time."""
     if role != "user":
-        return {"role": role, "content": content}
-    when = datetime.fromisoformat(created_at).replace(tzinfo=dt_timezone.utc)
-    return {"role": role, "content": stamp_time(content, when, timezone)}
+        entry = {"role": role, "content": content}
+    else:
+        when = datetime.fromisoformat(created_at).replace(tzinfo=dt_timezone.utc)
+        entry = {"role": role, "content": stamp_time(content, when, timezone)}
+    if message_id is not None:
+        entry["id"] = message_id
+    return entry
 
 
 def _fence(tag: str, text: str) -> str:

@@ -144,7 +144,7 @@ def handle_message(db_path, sessions, key, user_input, persona, images=(), image
         past_messages = get_messages(db_path, session.user_id, limit=config.MAX_HISTORY * 2)
         user_timezone = user["timezone"] if user else "UTC"
         session.conversation_history = [
-            history_entry(message["role"], message["content"], message["created_at"], user_timezone)
+            history_entry(message["role"], message["content"], message["created_at"], user_timezone, message["id"])
             for message in past_messages
         ]
         session.last_analyzed_index = len(session.conversation_history)

@@ -139,9 +139,14 @@ def test_get_user_records_returns_everything_stored():
         db_path = os.path.join(tmp, "test.db")
         init_db(db_path)
         user_id = create_user_with_channel(db_path, "Ana", "discord", "key-123")
+        from core.db import retire_fact
         retired_id = save_fact(db_path, user_id, "likes tea")
-        deactivate_fact(db_path, user_id, retired_id)
-        save_fact(db_path, user_id, "lives in Panama")
+        panama_id = save_fact(db_path, user_id, "lives in Panama")
+        said_id = save_message(db_path, user_id, "user", "ya no tomo té")
+        retire_fact(db_path, user_id, retired_id, [(panama_id, "replaced_by", said_id)])
+        other_id = create_user_with_channel(db_path, "Mara", "discord", "key-456")
+        other_old, other_new = save_fact(db_path, other_id, "likes tea"), save_fact(db_path, other_id, "likes coffee")
+        retire_fact(db_path, other_id, other_old, [(other_new, "restated_as", None)])
         retired_instruction = save_instruction(db_path, user_id, "answer in English")
         retire_instruction(db_path, user_id, retired_instruction)
         save_instruction(db_path, user_id, "answer briefly")
@@ -154,8 +159,10 @@ def test_get_user_records_returns_everything_stored():
         assert records["user"]["name"] == "Ana"
         assert {fact["content"] for fact in records["facts"]} == {"likes tea", "lives in Panama"}
         assert {row["content"] for row in records["instructions"]} == {"answer in English", "answer briefly"}
-        assert {message["content"] for message in records["messages"]} == {"a reply never read", "hola"}
+        assert {message["content"] for message in records["messages"]} == {"ya no tomo té", "a reply never read", "hola"}
         assert records["channels"] == ["discord"]
+        assert [(link["user_id"], link["fact_id"], link["related_fact_id"], link["relation"], link["message_id"])
+                for link in records["fact_links"]] == [(user_id, retired_id, panama_id, "replaced_by", said_id)]
 
 
 def test_create_user_defaults_location_and_timezone():
@@ -674,6 +681,65 @@ def test_save_message_leaves_the_mark_empty_when_no_attachment_came(tmp_path):
     user_id = create_user(db_path, "Lena", "es")
     save_message(db_path, user_id, "user", "hola")
     assert get_messages(db_path, user_id)[-1]["attachment"] is None
+
+
+LINK_COLUMNS = ["id", "user_id", "fact_id", "related_fact_id", "relation", "message_id", "created_at"]
+
+
+def _link_rows(db_path):
+    with contextlib.closing(_connect(db_path)) as conn:
+        return [tuple(row) for row in conn.execute(
+            "SELECT user_id, fact_id, related_fact_id, relation, message_id FROM fact_links ORDER BY id")]
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_init_db_creates_fact_links_fresh_or_beside_older_tables_and_keeps_its_rows(tmp_path, older):
+    db_path = str(tmp_path / "test.db")
+    if older:
+        with contextlib.closing(sqlite3.connect(db_path)) as conn:
+            conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, language TEXT NOT NULL DEFAULT 'en')")
+            conn.execute("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, content TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1)")
+            conn.commit()
+    init_db(db_path)
+    with contextlib.closing(_connect(db_path)) as conn:
+        assert [row["name"] for row in conn.execute("PRAGMA table_info(fact_links)")] == LINK_COLUMNS
+        user_id = conn.execute("INSERT INTO users (name) VALUES ('Lena')").lastrowid
+        first, second = (conn.execute("INSERT INTO facts (user_id, content) VALUES (?, ?)", (user_id, text)).lastrowid
+                         for text in ("lives in Lisbon", "vive en Porto"))
+        conn.execute("INSERT INTO fact_links (user_id, fact_id, related_fact_id, relation) VALUES (?, ?, ?, 'replaced_by')",
+                     (user_id, first, second))
+        conn.commit()
+    init_db(db_path)
+    assert _link_rows(db_path) == [(user_id, first, second, "replaced_by", None)]
+
+
+FACT_PAIR = {"en": ("lives in Lisbon", "lives in Porto"), "es": ("vive en Lisboa", "vive en Porto")}
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+@pytest.mark.parametrize("case", ["own active fact", "another user's fact", "already retired fact"])
+def test_retire_fact_retires_and_links_only_the_users_active_fact(tmp_path, lang, case):
+    from core.db import retire_fact
+    db_path = str(tmp_path / "test.db")
+    init_db(db_path)
+    user_id, other_id = create_user(db_path, "Lena", lang), create_user(db_path, "Mara", lang)
+    old, new = FACT_PAIR[lang]
+    old_id, new_id = save_fact(db_path, user_id, old), save_fact(db_path, user_id, new)
+    said_id = save_message(db_path, user_id, "user", "me mudé a Porto" if lang == "es" else "I moved to Porto")
+    if case == "already retired fact":
+        deactivate_fact(db_path, user_id, old_id)
+    before = get_user_records(db_path, user_id)["facts"]
+
+    caller = other_id if case == "another user's fact" else user_id
+    links = [(new_id, "replaced_by", said_id), (new_id, "restated_as", None)]
+    assert retire_fact(db_path, caller, old_id, links) is (case == "own active fact")
+
+    after = get_user_records(db_path, user_id)["facts"]
+    if case != "own active fact":
+        assert after == before and _link_rows(db_path) == []
+        return
+    assert [f["is_active"] for f in after] == [0, 1] and after[0]["retired_at"] and before[0]["retired_at"] is None
+    assert _link_rows(db_path) == [(user_id, old_id, new_id, "replaced_by", said_id), (user_id, old_id, new_id, "restated_as", None)]
 
 
 if __name__ == "__main__":

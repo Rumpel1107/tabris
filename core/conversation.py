@@ -46,7 +46,9 @@ def _history_window(conversation_history) -> list[tuple[dict, dict]]:
             break
         kept.append((message, sent))
     kept.reverse()
-    return [(conversation_history[0], conversation_history[0]), *kept]
+    history = [(conversation_history[0], conversation_history[0]), *kept]
+    return [(whole, {key: value for key, value in sent.items() if key != "id"} if "id" in sent else sent)
+            for whole, sent in history]
 
 def _cut_for_window(message: dict) -> dict:
     """Return a message copy capped to its share of the history window when needed."""
@@ -689,6 +691,7 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
         save_message(db_path, session.user_id, "user", user_input, attachment="image" if images else None),
         save_message(db_path, session.user_id, "assistant", reply),
     ]
+    session.conversation_history[-2]["id"], session.conversation_history[-1]["id"] = session.last_turn_message_ids
     
     session.exchange_count += 1
     if should_trigger_memory(session.exchange_count, session.last_trigger_time):
@@ -701,18 +704,18 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
         session.last_trigger_time = time.time()
 
         def distill():
-            changes = memory_manager.analyze_memory(
+            distillation = memory_manager.analyze_memory(
                 pending,
                 db_path,
                 user_id,
                 language=language,
                 watermark=watermark,
             )
-            if not changes.is_empty:
-                memory_manager.apply_memory_changes(db_path, user_id, changes)
+            if not distillation.is_empty:
+                memory_manager.apply_distillation(db_path, user_id, distillation)
                 logger.info(
-                    f"memory: user {user_id} — {len(changes.new_facts)} new, "
-                    f"{len(changes.retire_ids)} retired"
+                    f"memory: user {user_id} — {len(distillation.facts)} new, "
+                    f"{len(distillation.retire_ids)} retired"
                 )
         
         run_in_background(distill)

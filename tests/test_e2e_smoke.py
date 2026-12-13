@@ -84,24 +84,29 @@ class TestChatE2ESmoke(unittest.TestCase):
     
     @patch("core.providers.chat")
     def test_retire_fact_e2e(self, mock_chat):
-        from core.db import init_db, create_user, save_fact, get_facts
-        from core.memory_manager import analyze_memory, apply_memory_changes
-        
+        from core.db import init_db, create_user, save_fact, get_facts, get_user_records, save_message
+        from core.memory_manager import analyze_memory, apply_distillation
+
         db_path = os.path.join(self.tmp.name, "retire_smoke.db")
         init_db(db_path)
         user_id = create_user(db_path, "TestUser", "es")
         save_fact(db_path, user_id, "Trabaja en TaxL")
-        
+
         fact_id = get_facts(db_path, user_id)[0]["id"]
-        
+        said_id = save_message(db_path, user_id, "user", "Trabajo en TaxL como fundador")
+        history = [{"role": "system", "content": "sys"},
+                   {"role": "user", "content": "[2026-03-10 23:20] Trabajo en TaxL como fundador", "id": said_id}]
+
         mock_chat.return_value = providers.ChatResponse(
-            content=f"HAS_CHANGES: yes\nNEW_FACTS:\n- Trabaja en TaxL como fundador\nRETIRE_IDS: {fact_id}",
+            content=f"HAS_CHANGES: yes\nNEW_FACTS:\n- Trabaja en TaxL como fundador | SAID: {said_id} | REPLACES: {fact_id}",
             tool_calls=None,
         )
-        changes = analyze_memory([], db_path, user_id, language="es")
-        apply_memory_changes(db_path, user_id, changes)
+        changes = analyze_memory(history, db_path, user_id, language="es")
+        apply_distillation(db_path, user_id, changes)
 
         self.assertEqual([fact["content"] for fact in get_facts(db_path, user_id)], ["Trabaja en TaxL como fundador"])
+        links = get_user_records(db_path, user_id)["fact_links"]
+        self.assertEqual([(k["fact_id"], k["relation"], k["message_id"]) for k in links], [(fact_id, "replaced_by", said_id)])
         
         prompt_sent = mock_chat.call_args[0][1][0]["content"]
         self.assertIn(f"[{fact_id}]", prompt_sent)
