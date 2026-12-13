@@ -1,8 +1,10 @@
 import config
 import logging
+import sqlite3
 import pytest
+from contextlib import closing
 from datetime import date, datetime, timezone
-from hypothesis import given, strategies as st
+from hypothesis import example, given, strategies as st
 import sys
 import unittest
 
@@ -265,6 +267,11 @@ def _apply(db, lang, known, answers):
     words = WORDS[lang]
     for index in known:
         save_fact(db_path, user_id, words[index])
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.executemany("INSERT INTO messages (id, user_id, role, content) VALUES (?, ?, 'user', ?)",
+                         [(41, user_id, "me mudé a Porto" if lang == "es" else "I moved to Porto"),
+                          (42, user_id, "empecé a leer Dune" if lang == "es" else "I started reading Dune")])
+        conn.commit()
     for lines in answers:
         ids = [f["id"] for f in get_facts(db_path, user_id)]
         raw = "HAS_CHANGES: yes\nNEW_FACTS:\n" + "\n".join(line.format(w=words, i=ids) for line in lines)
@@ -534,6 +541,53 @@ def test_guard_the_caps_count_what_survives_the_filter_and_only_has_changes_yes_
     with patch.multiple("config", MEMORY_MAX_NEW_FACTS=caps[0], MEMORY_MAX_RETIRE_IDS=caps[1]):
         result = _parse([row.format(*FACTS[lang]) for row in rows], fact_ids, {41}, header)
     assert (len(result.facts), result.retire_ids, result.dropped, result.rejected) == expected
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+@pytest.mark.parametrize("key, value", [
+    (key, value) for key, values in (("SAID", ("٤١", "４１", "041", "9" * 5000)), ("REPLACES", ("٣", "３", "03", "9" * 5000)),
+                                     ("RESTATES", ("٣", "３", "03", "9" * 5000))) for value in values],
+    ids=lambda v: "5000-digits" if len(v) > 20 else ascii(v))
+def test_an_id_that_is_not_the_exact_text_of_a_shown_id_is_dropped_and_counted_once(lang, key, value):
+    fact = FACTS[lang][1]
+    row = f"- {fact} | {'REPLACES: 3 | ' if key == 'RESTATES' else ''}{key}: {value}"
+    result = _parse([row], {3}, {41})
+    assert result.dropped == 1 and [f.content for f in result.facts] == [fact]
+    got = result.facts[0]
+    assert (got.message_id, got.restates) == (None, []) and got.replaces == ([3] if key == "RESTATES" else [])
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_guard_an_id_written_as_shown_is_kept(lang):
+    fact = FACTS[lang][1]
+    got = _parse([f"- {fact} | SAID: 41 | REPLACES: 3 | RESTATES: 3"], {3}, {41})
+    assert (got.dropped, got.facts[0].message_id, got.facts[0].replaces, got.facts[0].restates) == (0, 41, [3], [3])
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+@patch("core.providers.chat")
+def test_the_background_distillation_survives_a_5000_digit_id(mock_chat, db, lang):
+    from core.db import save_message
+    db_path, user_id = db
+    save_fact(db_path, user_id, FACTS[lang][0])
+    text = "me mudé a Porto" if lang == "es" else "I moved to Porto"
+    turn = save_message(db_path, user_id, "user", text)
+    history = [{"role": "system", "content": "sys"}, {"role": "user", "content": text, "id": turn}]
+    mock_chat.return_value = _resp(f"HAS_CHANGES: yes\nNEW_FACTS:\n- {FACTS[lang][1]} | REPLACES: {'9' * 5000}\n"
+                                   f"- {FACTS[lang][2]} | SAID: {turn}")
+    result = analyze_memory(history, db_path, user_id, language=lang)
+    assert [f.content for f in result.facts] == [FACTS[lang][1], FACTS[lang][2]]
+    assert result.dropped == 1 and result.facts[1].message_id == turn
+
+
+@given(value=st.text(alphabet=st.characters(categories=["Nd"]), min_size=1, max_size=12), turn_ids=st.sets(st.integers(1, 99)))
+@example(value="٣", turn_ids={3})
+@example(value="041", turn_ids={41})
+@example(value="9" * 5000, turn_ids={1})
+def test_a_said_id_is_the_shown_id_whose_text_equals_it_else_dropped(value, turn_ids):
+    result = _parse([f"- {POOL[0]} | SAID: {value}"], set(), turn_ids)
+    expected = {str(i): i for i in turn_ids}.get(value)
+    assert result.facts[0].message_id == expected and result.dropped == (expected is None)
 
 
 if __name__ == "__main__":

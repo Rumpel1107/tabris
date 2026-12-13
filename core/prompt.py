@@ -10,6 +10,7 @@ FACTS_MARKER = "{{FACTS}}"
 HISTORY_CUT_MARK = "\n[… the rest of this message was cut]"
 # One pattern decides everywhere: the presence check, the substitution and the strip
 _FACTS_MARKER_PATTERN = re.compile(r"\{\{\s*facts\s*\}\}", re.IGNORECASE)
+_PARAGRAPH_BREAK_PATTERN = re.compile(r"\n\s*\n")
 _CUT_MARK_PATTERN = re.compile(
     r"^\s*\[\s*(?:…|\.\.\.)?\s*the\s+rest\s+of\s+this\s+message\s+was\s+cut\s*\]\s*"
     r"|\s*\[\s*(?:…|\.\.\.)?\s*the\s+rest\s+of\s+this\s+message\s+was\s+cut\s*\]",
@@ -104,6 +105,18 @@ def substitute_facts_block(text: str, block: str) -> str:
         return text
     # all marker surgery happens on the model's text: a fact's own content is never scanned
     return text[:match.start()] + block + strip_facts_markers(text[match.end():])
+
+
+def insert_facts_block(text: str, block: str) -> str:
+    """Put the block where the model should have put the marker."""
+    body = (text or "").strip()
+    if not body:
+        return block
+    matches = tuple(_PARAGRAPH_BREAK_PATTERN.finditer(body))
+    match = matches[-1] if matches else None
+    if match is None:
+        return block + "\n\n" + body
+    return body[:match.start()] + "\n\n" + block + "\n\n" + body[match.end():]
 
 
 def build_system_prompt(persona, facts, language, name, location="", timezone="UTC", channels=(), now=None, last_message_at=None):

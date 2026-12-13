@@ -52,9 +52,9 @@ CONVERSATIONS = [
 NEUTRAL_REPLY = {"es": "Entendido.", "en": "Got it."}
 
 
-def turn_payload(case: dict) -> tuple[list[dict], list[dict]]:
+def turn_payload(case: dict, persona: str) -> tuple[list[dict], list[dict]]:
     """The messages and tools a fresh turn sends for this recall case."""
-    system = build_system_prompt(load_persona(), (), language=case["language"], name=NAMES[case["language"]], timezone=TIMEZONE, now=NOW)
+    system = build_system_prompt(persona, (), language=case["language"], name=NAMES[case["language"]], timezone=TIMEZONE, now=NOW)
     return [{"role": "system", "content": system}, {"role": "user", "content": stamp_time(case["text"], NOW, TIMEZONE)}], TURN_TOOLS
 
 
@@ -148,8 +148,9 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     client = _client(args.provider)
     role = config.AGENT_ROLES["general"]
-    hits, misses, times, errors = {}, [], [], []; tokens_in = tokens_out = 0
-    persona = load_persona(args.persona) if args.lot == "offer" and args.persona else load_persona() if args.lot == "offer" else None
+    hits, misses, times, errors = {}, [], [], []
+    tokens_in = tokens_out = 0
+    persona = load_persona(args.persona) if args.persona else load_persona()
     runs = ([(conv, turn, i) for conv in CONVERSATIONS for _ in range(args.rounds)
              for i, turn in enumerate(conv["turns"])] if args.lot == "offer" else
             [(None, case, i) for i, case in enumerate(CASES) for _ in range(args.rounds)])
@@ -157,7 +158,7 @@ def main(argv=None) -> int:
     for conv, case, i in runs:
         if i == 0: history = []
         if conv is None:
-            if i not in payloads: payloads[i] = turn_payload(case)
+            if i not in payloads: payloads[i] = turn_payload(case, persona)
             messages, tools = payloads[i]
         else:
             when = NOW + timedelta(minutes=3 * i)
@@ -172,7 +173,9 @@ def main(argv=None) -> int:
             if conv is not None: history.extend((user_message, {"role": "assistant", "content": NEUTRAL_REPLY[conv["language"]]}))
             continue
         times.append(time.monotonic() - started)
-        if response.usage: tokens_in += response.usage.prompt_tokens; tokens_out += response.usage.completion_tokens
+        if response.usage:
+            tokens_in += response.usage.prompt_tokens
+            tokens_out += response.usage.completion_tokens
         message = response.choices[0].message
         calls = message.tool_calls or []
         text = strip_time_stamp(message.content or "").strip() if conv is not None else ""

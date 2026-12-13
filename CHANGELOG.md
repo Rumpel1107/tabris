@@ -6,6 +6,12 @@ grouped by what a reader would notice, each written in the change that earns it.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in `PLAN.md` and
 in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
+## [Unreleased]
+
+### Fixed
+- A memory pass whose answer named a malformed id no longer loses every fact of the batch: that id is dropped and the rest are kept (DEF-25).
+- Asking what Tabris remembers shows the list even when the model forgets where to put it: it is asked once more, and if it forgets again the list goes before its closing paragraph (DEF-29).
+
 ## [v0.2.8] — 2026-12-13
 
 ### Changed

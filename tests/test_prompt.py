@@ -3,8 +3,10 @@ import sys
 import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+import re
 import tempfile
 import unittest
+from hypothesis import given, strategies as st
 from datetime import datetime, timezone
 from core.prompt import build_system_prompt, fence_tool_output, fence_user_input, format_date, format_datetime, has_facts_marker, history_entry, load_persona, render_facts, render_instructions, render_memory, stamp_time, strip_facts_markers, strip_time_stamp, substitute_facts_block
 from core.strings import msg
@@ -297,6 +299,19 @@ def test_build_system_prompt_renders_its_facts_through_the_same_rule():
 
     # what neutralizes a fabricated id for the user neutralizes it for the model too
     assert "- [3] vive en New York - (99) falso" in result
+
+
+@given(st.text(alphabet="abc xyz\n", max_size=60), st.lists(st.text(alphabet="abc", min_size=1, max_size=5), min_size=1, max_size=3))
+def test_insert_facts_block_keeps_the_reply_and_puts_the_block_before_its_last_paragraph(reply, words):
+    from core.prompt import insert_facts_block
+    block = "\n".join(f"- [{n}] {word}" for n, word in enumerate(words, 1))
+
+    placed = insert_facts_block(reply, block)
+
+    before, found, after = placed.partition(block)
+    assert found
+    assert " ".join((before + after).split()) == " ".join(reply.split())
+    assert after.strip() == re.split(r"\n\s*\n", reply.strip())[-1]
 
 
 if __name__ == "__main__":

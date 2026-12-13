@@ -231,6 +231,11 @@ def main(argv=None) -> int:
     if args.report and Path(args.report).resolve().is_relative_to(Path(config.BASE_DIR).resolve()):
         print("report path must be outside the repository", file=sys.stderr)
         return 2
+    if args.report:
+        report_path = Path(args.report)
+        if not report_path.parent.is_dir() or report_path.is_dir():
+            print("report path must be a file in an existing directory", file=sys.stderr)
+            return 2
     if args.run and not args.report:
         print("--run needs --report, a path outside the repository", file=sys.stderr)
         return 2

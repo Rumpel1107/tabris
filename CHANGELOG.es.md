@@ -2,6 +2,12 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
+## [Unreleased]
+
+### Corregido
+- Una pasada de memoria cuya respuesta nombraba un id malformado ya no pierde todos los hechos de la tanda: ese id se descarta y el resto se guarda (DEF-25).
+- Preguntar qué recuerda Tabris muestra la lista aunque el modelo olvide dónde ponerla: se le pide una vez más y, si vuelve a olvidarlo, la lista va antes de su párrafo de cierre (DEF-29).
+
 ## [v0.2.8] — 2026-12-13
 
 ### Cambiado

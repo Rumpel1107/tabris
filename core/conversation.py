@@ -15,7 +15,7 @@ from core import freshness, memory_manager, providers
 from core.account import deletion_deadline
 from core.db import create_link_code, deactivate_message, get_facts, get_instructions, get_last_message_time, get_user, get_user_channels, save_fact, save_message, update_user_profile
 from core.onboarding import resolve_location
-from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, render_facts, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
+from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, insert_facts_block, render_facts, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
 from core.recall import SEARCH_CONVERSATION_TOOL, search_conversation
 from core.search import FailedFetch, TextBudget, web_fetch, web_search
 from core.strings import MESSAGES, msg
@@ -395,6 +395,8 @@ FRESHNESS_REWRITE = (
     "obtained now. Do not state it from memory."
 )
 
+FACTS_MARKER_CORRECTION = f"You called list_facts, and your answer does not carry {FACTS_MARKER}. Write the answer again with {FACTS_MARKER} on its own line where the list belongs, and write no fact yourself."
+
 
 TOOLS_WITHDRAWN = (
     "The tools cannot be used again in this turn. Answer now with what you already have. If the answer needed "
@@ -428,6 +430,7 @@ class TurnResult:
     reply: str | None
     tools_ran: list = field(default_factory=list)
     applied: list = field(default_factory=list)
+    withheld: bool = False
 
 
 def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, force_search=False, language="en", correct_when_unsearched=True):
@@ -456,6 +459,7 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
     tools_ran = []
     corrections = 0
     fresh_stage = 0
+    marker_asked = False
     rewrite_source = None
     counted_empty = False
     refused_calls = 0
@@ -505,10 +509,16 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
                 # an answer that came back word for word was not rewritten: only then is it withheld
                 if fresh_stage != 2 or answer == rewrite_source:
                     logger.info("freshness: forced search missing, withheld")
-                    return TurnResult(_withheld_notice(applied, msg("fresh_value_withheld", language), language), tools_ran, applied)
+                    return TurnResult(_withheld_notice(applied, msg("fresh_value_withheld", language), language), tools_ran, applied, withheld=True)
             if force_search and not counted_empty and not read_a_page and searches and not any(searches):
                 counted_empty = True
                 logger.info("freshness: required search brought nothing")
+            if "list_facts" in tools_ran and not marker_asked and not last_round and not has_facts_marker(answer):
+                marker_asked = True
+                logger.info("facts: list_facts ran, no marker, corrected")
+                messages.append({"role": "assistant", "content": answer})
+                messages.append({"role": "system", "content": FACTS_MARKER_CORRECTION})
+                continue
             if seen_urls is None:
                 return TurnResult(response.content, tools_ran, applied)
             # sources are what the turn received: the model's own drafts never authorize themselves
@@ -578,13 +588,15 @@ def _keep_only_traceable_links(reply, seen, language):
     """Drop what rests on an address the turn never saw: an invented link comes with an invented description (item 35b)."""
     reply, dropped = drop_unverifiable_links(reply, seen)
     if not dropped:
-        return reply
+        return reply, False
     # the count, never the text: the log carries no conversation
     logger.info(f"links: dropped {dropped} block(s) resting on an address this turn never saw")
-    return reply or msg("no_confirmed_sources", language)
+    if reply:
+        return reply, False
+    return msg("no_confirmed_sources", language), True
 
 
-def _place_facts_block(reply, tools_ran, db_path, user_id, language, turn_facts=()):
+def _place_facts_block(reply, tools_ran, db_path, user_id, language, turn_facts=(), written_by_code=False):
     """The list is the code's to write, and it is written last: nothing edits the block afterwards (item 35h)."""
     if "list_facts" not in tools_ran:
         if has_facts_marker(reply):
@@ -595,19 +607,22 @@ def _place_facts_block(reply, tools_ran, db_path, user_id, language, turn_facts=
         if len(turn_facts) > 1 and copied >= min(3, len(turn_facts)):
             logger.info(f"facts: recited without the call, {copied} of {len(turn_facts)}")
         return strip_facts_markers(reply)
-    if not has_facts_marker(reply):
-        logger.info("facts: list_facts ran, no marker")
+    if written_by_code:
+        logger.info("facts: list_facts ran, reply written by the code, no list placed")
         return reply
+    marked = has_facts_marker(reply)
     try:
         block = render_memory(get_instructions(db_path, user_id), get_facts(db_path, user_id), language)
     except Exception:
         # the answer is already paid for: the user gets it without the list, and knows why
         logger.exception("facts: the stored facts could not be read, list not placed")
-        return substitute_facts_block(reply, msg("facts_unavailable", language))
-    read_outside = sorted({name for name in tools_ran if name in UNTRUSTED_TOOLS})
-    after = f", after {', '.join(read_outside)}" if read_outside else ""
-    logger.info(f"facts: list_facts ran, block placed{after}")
-    return substitute_facts_block(reply, block)
+        block = msg("facts_unavailable", language)
+    else:
+        read_outside = sorted({name for name in tools_ran if name in UNTRUSTED_TOOLS})
+        after = f", after {', '.join(read_outside)}" if read_outside else ""
+        action = "block placed" if marked else "no marker, block placed by the code"
+        logger.info(f"facts: list_facts ran, {action}{after}")
+    return substitute_facts_block(reply, block) if marked else insert_facts_block(reply, block)
 
 
 def handle_turn(session, user_input, role, db_path, persona=None, images=()):
@@ -683,8 +698,11 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
             logger.info(f"history: {cut_marks} cut mark(s) removed from the reply")
         # tool results are sources; the model's own lines are not
         seen_urls |= _urls_in(m for m in call_messages if m.get("role") == "tool")
-        reply = _keep_only_traceable_links(reply, seen_urls, session.language)
-        reply = _place_facts_block(reply, result.tools_ran, db_path, session.user_id, session.language, facts)
+        reply, replaced = _keep_only_traceable_links(reply, seen_urls, session.language)
+        reply = _place_facts_block(
+            reply, result.tools_ran, db_path, session.user_id, session.language, facts,
+            written_by_code=result.withheld or replaced,
+        )
         if not reply.strip():
             error = providers.EmptyReply("reply contained no text once cleaned")
             error.applied = result.applied

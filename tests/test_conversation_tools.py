@@ -673,25 +673,6 @@ def test_handle_turn_says_plainly_when_there_is_nothing_saved_yet(mock_chat):
         assert reply == msg("no_facts_yet", "en")
 
 
-@patch("core.conversation.providers.chat")
-def test_handle_turn_journals_whether_the_block_was_placed(mock_chat, caplog):
-    with tempfile.TemporaryDirectory() as tmp:
-        db_path = os.path.join(tmp, "journal.db")
-        init_db(db_path)
-        user_id = create_user(db_path, "Lena", "es")
-        session = Session(user_id=user_id, language="es", conversation_history=[{"role": "system", "content": "sys"}])
-        mock_chat.side_effect = [
-            providers.ChatResponse(content=None, tool_calls=[_list_facts_call()]),
-            providers.ChatResponse(content="Te cuento de memoria: vives en New York", tool_calls=None),
-        ]
-
-        with caplog.at_level(logging.INFO, logger="core.conversation"):
-            handle_turn(session, "¿qué recuerdas de mí?", "general", db_path)
-
-        # the call proves the list was owed, so a reply without the marker is a countable miss
-        assert "facts: list_facts ran, no marker" in caplog.text
-
-
 @pytest.mark.parametrize("reply, counted", [
     ("Recuerdo que vive en New York, que le gusta el té y que tiene dos gatos.", True),
     ("Como me dijiste que vive en New York, te propongo un plan por allá.", False),
@@ -709,12 +690,17 @@ def test_place_facts_block_counts_a_recital_the_tool_never_wrote(reply, counted,
     assert ("facts: recited without the call, 3 of 3" in caplog.text) is counted
 
 
-def test_place_facts_block_answers_the_user_when_the_facts_cannot_be_read(caplog):
+@pytest.mark.parametrize("language, reply, expected", [
+    ("es", "Claro:\n{{FACTS}}", "Claro:\n{facts_unavailable}"),
+    ("es", "Claro, aquí va.\n\nDime si falta algo.", "Claro, aquí va.\n\n{facts_unavailable}\n\nDime si falta algo."),
+    ("en", "Sure, here it is.\n\nTell me if anything is missing.", "Sure, here it is.\n\n{facts_unavailable}\n\nTell me if anything is missing."),
+])
+def test_place_facts_block_answers_the_user_when_the_facts_cannot_be_read(caplog, language, reply, expected):
     with tempfile.TemporaryDirectory() as tmp:
         with caplog.at_level(logging.INFO, logger="core.conversation"):
-            reply = _place_facts_block("Claro:\n{{FACTS}}", ["list_facts"], tmp, 1, "es")
+            placed = _place_facts_block(reply, ["list_facts"], tmp, 1, language)
 
-    assert reply == f"Claro:\n{msg('facts_unavailable', 'es')}"
+    assert placed == expected.format(facts_unavailable=msg("facts_unavailable", language))
     assert "could not be read" in caplog.text
 
 

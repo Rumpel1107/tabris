@@ -291,6 +291,24 @@ def retire_fact(db_path: str, user_id: int, fact_id: int, links: list[tuple[int,
     """Retire one active fact of the user and record what replaced it, in one transaction."""
     with contextlib.closing(_connect(db_path)) as conn:
         with conn:
+            related_ids = {related_id for related_id, _, _ in links}
+            if related_ids:
+                placeholders = ", ".join("?" for _ in related_ids)
+                rows = conn.execute(
+                    f"SELECT id FROM facts WHERE user_id = ? AND id IN ({placeholders})",
+                    (user_id, *sorted(related_ids))
+                ).fetchall()
+                if {row["id"] for row in rows} != related_ids:
+                    return False
+            message_ids = {message_id for _, _, message_id in links if message_id is not None}
+            valid_message_ids = set()
+            if message_ids:
+                placeholders = ", ".join("?" for _ in message_ids)
+                rows = conn.execute(
+                    f"SELECT id FROM messages WHERE user_id = ? AND id IN ({placeholders})",
+                    (user_id, *sorted(message_ids))
+                ).fetchall()
+                valid_message_ids = {row["id"] for row in rows}
             update = conn.execute(
                 "UPDATE facts SET is_active=0, retired_at=datetime('now') WHERE id=? AND user_id=? AND is_active=1",
                 (fact_id, user_id)
@@ -299,7 +317,9 @@ def retire_fact(db_path: str, user_id: int, fact_id: int, links: list[tuple[int,
                 return False
             conn.executemany(
                 "INSERT INTO fact_links (user_id, fact_id, related_fact_id, relation, message_id) VALUES (?, ?, ?, ?, ?)",
-                [(user_id, fact_id, related_id, relation, message_id) for related_id, relation, message_id in links]
+                [(user_id, fact_id, related_id, relation,
+                  message_id if message_id is None or message_id in valid_message_ids else None)
+                 for related_id, relation, message_id in links]
             )
             return True
 

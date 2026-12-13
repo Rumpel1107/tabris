@@ -70,10 +70,7 @@ class Distillation:
 
 
 def _shown_id(value: str, allowed: set[int]) -> int | None:
-    if not value.isdecimal():
-        return None
-    value = int(value)
-    return value if value in allowed else None
+    return next((item for item in allowed if str(item) == value), None)
 
 
 def parse_distillation(raw_response: str, fact_ids: Collection[int], turn_ids: Collection[int]) -> Distillation:

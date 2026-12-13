@@ -44,7 +44,7 @@ def test_every_expected_date_is_a_kept_day_up_to_the_pinned_today():
 
 def test_the_payload_is_a_production_turn_with_no_tool_forced():
     case = probe_recall.CASES[0]
-    messages, tools = probe_recall.turn_payload(case)
+    messages, tools = probe_recall.turn_payload(case, probe_recall.load_persona())
     assert messages[0]["role"] == "system"
     assert "## Current context" in messages[0]["content"]
     assert messages[-1] == {"role": "user", "content": probe_recall.stamp_time(case["text"], probe_recall.NOW, probe_recall.TIMEZONE)}
@@ -238,6 +238,16 @@ def test_main_counts_offers_and_calls_apart(monkeypatch, capsys, content, tool_c
     assert len(sent) == 16
     out = capsys.readouterr().out
     assert all(line in out for line in expected)
+
+
+def test_persona_reaches_the_recall_lot(monkeypatch, tmp_path):
+    persona = tmp_path / "persona.md"
+    persona.write_text("Persona marker DEF28-recall")
+    sent = _record(monkeypatch, lambda n: _reply("ok"))
+    assert probe_recall.main(["deepseek", "deepseek-chat", "--persona", str(persona)]) == 0
+    assert len(sent) == len(probe_recall.CASES)
+    assert all("DEF28-recall" in messages[0]["content"] and probe_recall.load_persona() not in messages[0]["content"]
+               for messages in sent)
 
 
 def test_guard_the_recall_lot_stays_the_default(monkeypatch, capsys):
