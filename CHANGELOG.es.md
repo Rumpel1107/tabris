@@ -2,7 +2,7 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
-## [Unreleased]
+## [v0.2.8] — 2026-12-13
 
 ### Cambiado
 - Lo que Tabris aprende de ti se guarda como hechos cortos, un tema cada uno, leídos de tus mensajes y de los primeros 500 caracteres de sus respuestas; un hecho viejo se reemplaza solo cuando lo contradices, y la exportación de tus datos muestra qué hecho lo reemplazó, cuándo y el mensaje que lo dijo. La memoria prueba ahora `deepseek:deepseek-chat`, luego `thinkingmachines/inkling-2-small`, luego `openai/gpt-6-luna` (`z-ai/glm-5.2` sale), y una pasada puede agregar hasta 10 hechos.

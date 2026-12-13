@@ -6,7 +6,7 @@ grouped by what a reader would notice, each written in the change that earns it.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in `PLAN.md` and
 in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
-## [Unreleased]
+## [v0.2.8] — 2026-12-13
 
 ### Changed
 - What Tabris learns about you is kept as short facts, one subject each, read from your messages and the first 500 characters of its replies; an old fact is replaced only when you contradict it, and the export of your data shows which fact replaced it, when, and the message that said it. Memory now tries `deepseek:deepseek-chat`, then `thinkingmachines/inkling-2-small`, then `openai/gpt-6-luna` (`z-ai/glm-5.2` leaves it), and one pass may add up to 10 facts.
