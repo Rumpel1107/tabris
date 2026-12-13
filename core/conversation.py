@@ -15,7 +15,7 @@ from core import freshness, memory_manager, providers
 from core.account import deletion_deadline
 from core.db import create_link_code, deactivate_message, get_facts, get_instructions, get_last_message_time, get_user, get_user_channels, save_fact, save_message, update_user_profile
 from core.onboarding import resolve_location
-from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
+from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, render_facts, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
 from core.recall import SEARCH_CONVERSATION_TOOL, search_conversation
 from core.search import FailedFetch, TextBudget, web_fetch, web_search
 from core.strings import MESSAGES, msg
@@ -618,6 +618,13 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
         # The stored profile is the record; the session only caches it, so it refreshes here.
         session.language = user_row["language"]
         facts = get_facts(db_path, session.user_id)
+        if facts:
+            size = len(render_facts(facts, session.language))
+            limit = config.FACTS_BLOCK_JOURNAL_CHARS
+            if size > limit:
+                logger.info(
+                    f"facts: user {session.user_id} — the facts block is {size} characters, past {limit}"
+                )
         system_message = {
             "role": "system",
             "content": build_system_prompt(

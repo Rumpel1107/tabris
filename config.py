@@ -119,6 +119,7 @@ MEMORY_TRIGGER_SECONDS = 1200
 MEMORY_MAX_NEW_FACTS = 10
 MEMORY_MAX_RETIRE_IDS = 15  # retiring is reversible and bounded to facts already shown to the model; adding is the injection-relevant half
 MEMORY_REPLY_CHARS = 500
+FACTS_BLOCK_JOURNAL_CHARS = 12_000
 INSTRUCTIONS_WARN_AT = 20   # active instructions per user past which every save writes a warning line (item 35q, D11)
 
 # --- Database Configuration ---

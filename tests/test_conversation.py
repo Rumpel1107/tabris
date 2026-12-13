@@ -244,7 +244,7 @@ class TestHandleTurn(unittest.TestCase):
     @patch("core.conversation.should_trigger_memory", return_value=True)
     def test_fires_memory_trigger_and_resets_counters(self, mock_trigger, mock_chat, mock_analyze, mock_apply, mock_background):
         mock_chat.return_value = providers.ChatResponse(content="Respuesta de Tabris", tool_calls=None)
-        mock_analyze.return_value = Distillation([DistilledFact("algo", None, [], [], None)])
+        mock_analyze.return_value = Distillation([DistilledFact("algo", None, [], [])])
 
         handle_turn(self.session, "Hola", "general", self.db_path)
 

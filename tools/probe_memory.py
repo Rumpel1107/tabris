@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import config
 from core.conversation import should_trigger_memory
 from core.db import create_user, get_facts, init_db, save_fact
-from core.memory_manager import apply_distillation, apply_memory_changes, distillation_prompt, parse_distillation, screen_changes
+from core.memory_manager import apply_distillation, distillation_prompt, parse_distillation
 from core.prompt import stamp_time
 from tools.probe_models import _client, call_model, classify_error
 
@@ -25,14 +25,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("copy", help="Path to a database copy")
     parser.add_argument("user_id", type=int)
-    parser.add_argument("--report", required=True, help="Path reserved for the replay report")
+    parser.add_argument("--report", help="Path of the replay report, outside the repository; required with --run")
     parser.add_argument("--days", type=int, default=15)
     parser.add_argument(
         "--models", nargs="+",
         help="Model ids, optionally followed by =input/output USD per million tokens",
     )
     parser.add_argument("--run", action="store_true", help="Replay closed batches through the selected models")
-    parser.add_argument("--wording", choices=("today", "short"), default="today")
     return parser
 
 
@@ -104,18 +103,14 @@ def estimate(prompts: list[str], price: tuple[float, float] | None) -> tuple[int
     return tokens_in, tokens_out, cost
 
 
-def _prompt(wording: str, turns: list[tuple[float, str, int, str]], indexes: list[int],
-            facts: list[dict], profile: dict) -> str:
+def _prompt(turns: list[tuple[float, str, int, str]], indexes: list[int], facts: list[dict], profile: dict) -> str:
     """Build the exact prompt a replay batch will send."""
-    if wording == "short":
-        zone = profile["timezone"]
-        user_turns = [(turns[i][2], stamp_time(turns[i][1], datetime.fromtimestamp(turns[i][0], timezone.utc), zone))
-                      for i in indexes]
-        today = datetime.fromtimestamp(turns[indexes[-1]][0], timezone.utc).astimezone(ZoneInfo(zone)).date()
-        replies = {turns[i][2]: turns[i][3] for i in indexes}
-        return distillation_prompt(user_turns, facts, profile, profile["language"], wording=wording, today=today,
-                                   replies=replies)
-    return distillation_prompt([turns[i][1] for i in indexes], facts, profile, profile["language"])
+    zone = profile["timezone"]
+    user_turns = [(turns[i][2], stamp_time(turns[i][1], datetime.fromtimestamp(turns[i][0], timezone.utc), zone))
+                  for i in indexes]
+    today = datetime.fromtimestamp(turns[indexes[-1]][0], timezone.utc).astimezone(ZoneInfo(zone)).date()
+    replies = {turns[i][2]: turns[i][3] for i in indexes}
+    return distillation_prompt(user_turns, facts, profile, profile["language"], today=today, replies=replies)
 
 
 def _models(values: list[str] | None) -> list[tuple[str, tuple[float, float] | None]]:
@@ -148,7 +143,6 @@ def replay(
     start_facts: list[dict],
     turns: list[tuple[float, str, int, str]],
     closed: list[list[int]],
-    wording: str = "today",
 ) -> dict:
     """Replay each closed batch in an isolated database and return counts and wordings."""
     with tempfile.TemporaryDirectory() as directory:
@@ -165,7 +159,7 @@ def replay(
             before = [fact["content"] for fact in facts]
             added, retired = [], []
             links = []
-            prompt = _prompt(wording, turns, indexes, facts, profile)
+            prompt = _prompt(turns, indexes, facts, profile)
             try:
                 _, answer = call_model(client, provider, model, [{"role": "user", "content": prompt}],
                                        temperature=config.AGENT_ROLES["memory"]["temperature"])
@@ -173,27 +167,20 @@ def replay(
                 errors += 1
                 kinds.add(classify_error(error))
             else:
-                if wording == "short":
-                    changes = parse_distillation(answer, {fact["id"] for fact in facts}, {turns[i][2] for i in indexes})
-                    rejected += changes.rejected
-                    dropped += changes.dropped
-                    shown = {fact["id"]: fact["content"] for fact in facts}
-                    said_times = {turns[i][2]: datetime.fromtimestamp(turns[i][0], timezone.utc)
-                                  .astimezone(ZoneInfo(profile["timezone"]))
-                                  .strftime("%Y-%m-%d %H:%M") for i in indexes}
-                    for fact in apply_distillation(scratch, user_id, changes):
-                        links.append({
-                            "content": fact.content,
-                            "said": said_times.get(fact.message_id, "-"),
-                            "replaces": [shown[fid] for fid in fact.replaces],
-                            "restates": [shown[fid] for fid in fact.restates],
-                            "expires": fact.expires_on.isoformat() if fact.expires_on else "-",
-                        })
-                else:
-                    changes = screen_changes(answer, facts, user_id)
-                    rejected += changes.rejected
-                    if not changes.is_empty:
-                        apply_memory_changes(scratch, user_id, changes)
+                changes = parse_distillation(answer, {fact["id"] for fact in facts}, {turns[i][2] for i in indexes})
+                rejected += changes.rejected
+                dropped += changes.dropped
+                shown = {fact["id"]: fact["content"] for fact in facts}
+                said_times = {turns[i][2]: datetime.fromtimestamp(turns[i][0], timezone.utc)
+                              .astimezone(ZoneInfo(profile["timezone"]))
+                              .strftime("%Y-%m-%d %H:%M") for i in indexes}
+                for fact in apply_distillation(scratch, user_id, changes):
+                    links.append({
+                        "content": fact.content,
+                        "said": said_times.get(fact.message_id, "-"),
+                        "replaces": [shown[fid] for fid in fact.replaces],
+                        "restates": [shown[fid] for fid in fact.restates],
+                    })
                 after = [fact["content"] for fact in get_facts(scratch, user_id)]
                 added = [fact for fact in after if fact not in before]
                 retired = [fact for fact in before if fact not in after]
@@ -202,7 +189,7 @@ def replay(
             records.append({
                 "first": turns[indexes[0]][0], "last": turns[indexes[-1]][0],
                 "turns": len(indexes), "added": added, "retired": retired,
-                "links": links if wording == "short" else [],
+                "links": links,
             })
         active = [fact["content"] for fact in get_facts(scratch, user_id)]
         return {
@@ -230,7 +217,7 @@ def _write_report(path: str, reports: list[tuple[str, dict]]) -> None:
                 *(f"  - {fact}" for fact in batch["retired"]),
             ])
             for link in batch.get("links", []):
-                lines.append(f"  > {link['content']} | said {link['said']} | replaces: {'; '.join(link['replaces']) or '-'} | restates: {'; '.join(link['restates']) or '-'} | expires: {link['expires']}")
+                lines.append(f"  > {link['content']} | said {link['said']} | replaces: {'; '.join(link['replaces']) or '-'} | restates: {'; '.join(link['restates']) or '-'}")
         lines.extend(["Active at the end:", *(f"- {fact}" for fact in result["active"]), ""])
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(descriptor, 0o600)
@@ -241,8 +228,11 @@ def _write_report(path: str, reports: list[tuple[str, dict]]) -> None:
 def main(argv=None) -> int:
     """Print the batches and estimated replay cost without calling a model."""
     args = build_parser().parse_args(argv)
-    if Path(args.report).resolve().is_relative_to(Path(config.BASE_DIR).resolve()):
+    if args.report and Path(args.report).resolve().is_relative_to(Path(config.BASE_DIR).resolve()):
         print("report path must be outside the repository", file=sys.stderr)
+        return 2
+    if args.run and not args.report:
+        print("--run needs --report, a path outside the repository", file=sys.stderr)
         return 2
     try:
         models = _models(args.models)
@@ -251,7 +241,7 @@ def main(argv=None) -> int:
         print(str(error), file=sys.stderr)
         return 2
     closed, pending = batches([turn[0] for turn in turns])
-    prompts = [_prompt(args.wording, turns, indexes, facts, profile) for indexes in closed]
+    prompts = [_prompt(turns, indexes, facts, profile) for indexes in closed]
     print(f"turns {len(turns)}, batches {len(closed)}, pending {len(pending)}")
     for model_id, price in models:
         tokens_in, tokens_out, cost = estimate(prompts, price)
@@ -264,7 +254,7 @@ def main(argv=None) -> int:
         reports, answered = [], False
         for model_id, _ in models:
             link = config.model_link(model_id)
-            result = replay(link["provider"], link["model"], profile, facts, turns, closed, args.wording)
+            result = replay(link["provider"], link["model"], profile, facts, turns, closed)
             answered |= result["errors"] < len(closed)
             kinds = ", ".join(sorted(result["kinds"])) or "-"
             line = (
@@ -273,7 +263,7 @@ def main(argv=None) -> int:
                 f"retired {result['retired']}, facts {result['start']} -> {result['end']}, "
                 f"median added {result['median']} chars"
             )
-            print(f"{line}, dropped {result['dropped']}" if args.wording == "short" else line)
+            print(f"{line}, dropped {result['dropped']}")
             reports.append((model_id, result))
         _write_report(args.report, reports)
         return 0 if answered else 1

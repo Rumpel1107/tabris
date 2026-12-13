@@ -11,75 +11,15 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from core import providers
 from core.db import init_db, create_user, get_facts, get_user_records, save_fact, update_user_profile
-from core.memory_manager import analyze_memory, apply_memory_changes, filter_valid_retire_ids, forget_fact, MemoryChanges, parse_facts_response
+from core.memory_manager import analyze_memory, forget_fact
 from unittest.mock import patch
 
 
-class TestParseFactsResponse(unittest.TestCase):
-    
-    def test_no_changes(self):
-        has_changes, new_facts, retire_ids, error = parse_facts_response("HAS_CHANGES: no")
-        self.assertFalse(has_changes)
-        self.assertEqual(new_facts, [])
-        self.assertEqual(retire_ids, [])
-        self.assertIsNone(error)
-    
-    def test_extracts_new_facts_only(self):
-        response = "HAS_CHANGES: yes\nNEW_FACTS:\n- Likes short answers\n- Works on TaxL"
-        has_changes, new_facts, retire_ids, error = parse_facts_response(response)
-        self.assertTrue(has_changes)
-        self.assertEqual(new_facts, ["Likes short answers", "Works on TaxL"])
-        self.assertEqual(retire_ids, [])
-        self.assertIsNone(error)
-    
-    def test_extracts_retire_ids_only(self):
-        response = "HAS_CHANGES: yes\nRETIRE_IDS: 3, 7"
-        has_changes, new_facts, retire_ids, error = parse_facts_response(response)
-        self.assertTrue(has_changes)
-        self.assertEqual(new_facts, [])
-        self.assertEqual(retire_ids, [3, 7])
-        self.assertIsNone(error)
-    
-    def test_extracts_both(self):
-        response = "HAS_CHANGES: yes\nNEW_FACTS:\n- New fact\nRETIRE_IDS: 5"
-        has_changes, new_facts, retire_ids, error = parse_facts_response(response)
-        self.assertTrue(has_changes)
-        self.assertEqual(new_facts, ["New fact"])
-        self.assertEqual(retire_ids, [5])
-        self.assertIsNone(error)
-    
-    def test_yes_but_nothing_proposed_is_error(self):
-        has_changes, new_facts, retire_ids, error = parse_facts_response("HAS_CHANGES: yes")
-        self.assertFalse(has_changes)
-        self.assertIsNotNone(error)
-
-
 @pytest.mark.parametrize("header", ["HAS_CHANGES:yes", "has_changes: yes", "HAS_CHANGES :  YES"])
-def test_the_header_survives_spacing_and_casing(header):
-    has_changes, new_facts, _, error = parse_facts_response(
-        f"{header}\nNEW_FACTS:\n- Prefiere respuestas cortas\n- Works on TaxL"
-    )
-    assert has_changes is True
-    assert new_facts == ["Prefiere respuestas cortas", "Works on TaxL"]
-    assert error is None
-
-
-def test_a_new_fact_drops_the_id_prefix_it_was_shown_with():
-    has_changes, new_facts, _, error = parse_facts_response(
-        "HAS_CHANGES: yes\n"
-        "NEW_FACTS:\n"
-        "- [3] Prefiere respuestas cortas\n"
-        "- [12]Works on TaxL\n"
-        "- [15,58] Retomó la actividad física\n"
-        "- [7, 21] Runs three days a week"
-    )
-    assert new_facts == [
-        "Prefiere respuestas cortas",
-        "Works on TaxL",
-        "Retomó la actividad física",
-        "Runs three days a week",
-    ]
-    assert error is None
+@pytest.mark.parametrize("fact", ["Prefiere respuestas cortas", "Works on TaxL"])
+def test_the_header_survives_spacing_and_casing(header, fact):
+    result = _parse([f"- {fact}"], {3}, {41}, header=f"{header}\nNEW_FACTS:")
+    assert [f.content for f in result.facts] == [fact]
 
 
 @pytest.fixture
@@ -239,7 +179,7 @@ def test_the_prompt_production_sends_is_the_short_wording_over_the_batch_turns_a
 
     sent = mock_chat.call_args[0][1][0]["content"]
     expected = distillation_prompt([(12, turn)], get_facts(db_path, user_id), get_user(db_path, user_id), lang,
-                                   wording="short", today=date(2026, 3, 10), replies={12: reply})
+                                   today=date(2026, 3, 10), replies={12: reply})
     assert sent == expected and old_turn not in sent and "Today, in the user's time zone: 2026-03-10" in sent
     assert [f["content"] for f in get_facts(db_path, user_id)] == [fact]
     assert hashlib.sha256(sent.encode("utf-8")).hexdigest() == PROMPT_HASH[lang]
@@ -290,7 +230,9 @@ def test_ids_the_pass_was_not_shown_are_counted_in_one_line_with_no_wording(mock
     with caplog.at_level(logging.WARNING, logger="core.memory_manager"):
         result = analyze_memory(history, db_path, user_id, lang)
     lines = [r.getMessage() for r in caplog.records if r.name == "core.memory_manager" and r.levelno == logging.WARNING]
-    assert len(lines) == 1 and f"user {user_id}" in lines[0] and "dropped 2" in lines[0] and new not in lines[0] and turn[-8:] not in lines[0]
+    assert len(lines) == 1 and new not in lines[0] and turn[-8:] not in lines[0]
+    assert lines[0] == (f"memory: user {user_id} — dropped 2 id(s): not shown, on a line with no fact, "
+                        "or restating a fact not retired")
     assert [(f.content, f.message_id, f.replaces) for f in result.facts] == [(new, None, [fact_id])]
 
 
@@ -364,76 +306,6 @@ def test_apply_distillation_never_retires_without_a_replacement_saved_and_says_s
     assert len(said) == warned and all(f"user {db[1]}" in line and "1" in line and not any(w in line for w in words) for line in said)
 
 
-# --- apply_memory_changes: writes only ---
-
-def test_apply_saves_new_facts(db):
-    db_path, user_id = db
-    apply_memory_changes(db_path, user_id, MemoryChanges(new_facts=["Likes short answers"], retire_ids=[]))
-    assert "Likes short answers" in [f["content"] for f in get_facts(db_path, user_id)]
-
-
-def test_apply_retires_ids_beside_a_saved_replacement(db):
-    db_path, user_id = db
-    save_fact(db_path, user_id, "Hecho a retirar")
-    fact_id = get_facts(db_path, user_id)[0]["id"]
-    apply_memory_changes(db_path, user_id, MemoryChanges(new_facts=["Hecho que lo reemplaza"], retire_ids=[fact_id]))
-    assert [f["content"] for f in get_facts(db_path, user_id)] == ["Hecho que lo reemplaza"]
-
-
-def test_apply_refuses_a_pass_that_retires_and_saves_nothing(db):
-    db_path, user_id = db
-    save_fact(db_path, user_id, "Hecho a retirar")
-    fact_id = get_facts(db_path, user_id)[0]["id"]
-    apply_memory_changes(db_path, user_id, MemoryChanges(new_facts=[], retire_ids=[fact_id]))
-    assert [f["content"] for f in get_facts(db_path, user_id)] == ["Hecho a retirar"]
-
-
-def test_apply_empty_is_noop(db):
-    db_path, user_id = db
-    apply_memory_changes(db_path, user_id, MemoryChanges(new_facts=[], retire_ids=[]))
-    assert get_facts(db_path, user_id) == []
-
-
-def test_apply_skips_duplicate_and_saves_the_rest(db):
-    db_path, user_id = db
-    save_fact(db_path, user_id, "Trabaja en TaxL")
-    apply_memory_changes(db_path, user_id, MemoryChanges(
-        new_facts=["Trabaja en TaxL", "Es Scrum Master"], retire_ids=[]
-    ))
-    contents = [f["content"] for f in get_facts(db_path, user_id)]
-    assert contents.count("Trabaja en TaxL") == 1
-    assert "Es Scrum Master" in contents
-
-
-@pytest.mark.parametrize("wording", ["Trabaja en TaxL como Scrum Master", "Works on TaxL as a Scrum Master"])
-def test_apply_never_retires_a_fact_by_its_own_wording(db, wording):
-    # the merge whose replacement is one of the facts it retires: the insert collides, the retire must not follow
-    db_path, user_id = db
-    save_fact(db_path, user_id, wording)
-    kept_id = get_facts(db_path, user_id)[0]["id"]
-    save_fact(db_path, user_id, "Trabaja en TaxL")
-    merged_id = get_facts(db_path, user_id)[1]["id"]
-
-    apply_memory_changes(db_path, user_id, MemoryChanges(new_facts=[wording], retire_ids=[kept_id, merged_id]))
-
-    # nothing new was saved, so nothing is retired: the duplicate stays, the data does not go
-    assert [f["content"] for f in get_facts(db_path, user_id)] == [wording, "Trabaja en TaxL"]
-
-
-@pytest.mark.parametrize("wording", ["Trabaja en TaxL como Scrum Master", "Works on TaxL as a Scrum Master"])
-def test_apply_retires_only_when_the_pass_saved_something_new(db, wording):
-    db_path, user_id = db
-    save_fact(db_path, user_id, wording)
-    kept_id = get_facts(db_path, user_id)[0]["id"]
-    save_fact(db_path, user_id, "Trabaja en TaxL")
-    merged_id = get_facts(db_path, user_id)[1]["id"]
-
-    apply_memory_changes(db_path, user_id, MemoryChanges(new_facts=[wording, "Vive en New York"], retire_ids=[kept_id, merged_id]))
-
-    # a real replacement was saved: the merge goes through, except for the fact retired by its own wording
-    assert [f["content"] for f in get_facts(db_path, user_id)] == [wording, "Vive en New York"]
-
-
 def test_forget_fact_retires_and_returns_content(db):
     db_path, user_id = db
     save_fact(db_path, user_id, "Trabaja en TaxL")
@@ -457,14 +329,6 @@ def test_forget_fact_other_user_untouched(db):
     assert len(get_facts(db_path, other)) == 1
 
 
-class TestFilterValidRetireIds(unittest.TestCase):
-
-    def test_keeps_only_ids_present_in_known_facts(self):
-        known_facts = [{"id": 1, "content": "a"}, {"id": 2, "content": "b"}]
-        result = filter_valid_retire_ids([1, 2, 99], known_facts)
-        self.assertEqual(result, [1, 2])
-
-
 TEXT = {
     "en": {"turns": ["I adopted a cat", "I sold my bike"], "fact": "plays the cello", "other_turn": "I planted tomatoes",
            "other_fact": "keeps bees"},
@@ -481,10 +345,10 @@ def _short(lang):
     first = distillation_prompt(
         [(17, f"[2026-03-11 01:00] {TEXT[lang]['turns'][0]}"), (18, f"[2026-03-11 01:05] {TEXT[lang]['turns'][1]}")],
         [{"id": 6, "content": TEXT[lang]["fact"]}], {"name": "Lena", "timezone": "Etc/GMT-13"}, lang,
-        wording="short", today=date(2026, 3, 11))
+        today=date(2026, 3, 11))
     second = distillation_prompt(
         [(55, f"[2026-04-02 09:30] {TEXT[other]['other_turn']}")], [{"id": 9, "content": TEXT[other]["other_fact"]}],
-        {"name": "Mara", "timezone": "Etc/GMT-13"}, other, wording="short", today=date(2026, 4, 2))
+        {"name": "Mara", "timezone": "Etc/GMT-13"}, other, today=date(2026, 4, 2))
     return first, second
 
 
@@ -542,8 +406,7 @@ REPLY_TURNS = {"en": ("I adopted a cat", "I sold my bike", "I planted tomatoes")
 def _with_replies(replies, turns, today=date(2026, 3, 11)):
     from core.memory_manager import distillation_prompt
     with patch.object(config, "MEMORY_REPLY_CHARS", 500, create=True):
-        return distillation_prompt(turns, [], {"name": "Lena", "timezone": "UTC"}, "en", wording="short", today=today,
-                                   replies=replies)
+        return distillation_prompt(turns, [], {"name": "Lena", "timezone": "UTC"}, "en", today=today, replies=replies)
 
 
 @pytest.mark.parametrize("lang", ["en", "es"])
@@ -584,14 +447,12 @@ def _parse(lines, fact_ids, turn_ids, header="HAS_CHANGES: yes\nNEW_FACTS:"):
 
 
 @pytest.mark.parametrize("lang", ["en", "es"])
-def test_the_parser_keeps_a_contradictions_link_its_restated_part_a_records_entries_and_a_date(lang):
-    from datetime import date
+def test_the_parser_keeps_a_contradictions_link_its_restated_part_a_records_entries_and_ignores_an_expiry(lang):
     oslo, bees, emma, persuasion, flight = FACTS[lang]
     result = _parse([f"- {oslo} | SAID: 41 | REPLACES: 3", f"- {bees} | SAID: 41 | RESTATES: 3", f"- {emma} | SAID: 42",
                      f"- {persuasion}", f"- {flight} | SAID: 42 | EXPIRES: 2026-03-20"], {3, 4}, {41, 42})
-    assert [(f.content, f.message_id, f.replaces, f.restates, f.expires_on) for f in result.facts] == [
-        (oslo, 41, [3], [], None), (bees, 41, [], [3], None), (emma, 42, [], [], None),
-        (persuasion, None, [], [], None), (flight, 42, [], [], date(2026, 3, 20))]
+    assert [(f.content, f.message_id, f.replaces, f.restates) for f in result.facts] == [
+        (oslo, 41, [3], []), (bees, 41, [], [3]), (emma, 42, [], []), (persuasion, None, [], []), (flight, 42, [], [])]
     assert result.retire_ids == [3] and result.dropped == 0 and result.rejected is False
 
 
@@ -602,7 +463,7 @@ def test_every_id_not_shown_is_dropped_and_counted_never_replaced_by_a_guess(lan
                      f"- {flight} | SAID: 42 | EXPIRES: 2026-02-30"], {3}, {41, 42})
     first, second, third = result.facts
     assert first.message_id is None and first.replaces == [3]
-    assert second.restates == [] and third.expires_on is None
+    assert second.restates == [] and third.content == flight and third.message_id == 42
     assert result.retire_ids == [3] and result.dropped == 3
 
 
@@ -614,17 +475,29 @@ def test_the_parser_stops_at_the_first_line_after_the_facts_that_is_not_one(lang
 
 @pytest.mark.parametrize("lang", ["en", "es"])
 @pytest.mark.parametrize("rows, facts, retire, dropped", [
-    (["- {0} | SAID: 41 | REPLACES: 3, 3", "- {1} | REPLACES: 3"], [(0, 41, [3], None), (1, None, [3], None)], [3], 0),
-    (["- {1} | said: 41 | replaces: 4 | expires: 2026-03-20"], [(1, 41, [4], date(2026, 3, 20))], [4], 0),
-    (["- | SAID: 99 | REPLACES: 7", "- {1}"], [(1, None, [], None)], [], 0),
-    (["- [3] {1}", "- [3, 4] {0}"], [(1, None, [], None), (0, None, [], None)], [], 0),
-    (["- {4} | EXPIRES: 20260320", "- {1} | EXPIRES: 2026-W12-5"], [(4, None, [], None), (1, None, [], None)], [], 0),
-    (["- {1} | SAID: ²"], [(1, None, [], None)], [], 1),
-    (["- {0}", "", "- {1}"], [(0, None, [], None), (1, None, [], None)], [], 0)])
+    (["- {0} | SAID: 41 | REPLACES: 3, 3", "- {1} | REPLACES: 3"], [(0, 41, [3]), (1, None, [3])], [3], 0),
+    (["- {1} | said: 41 | replaces: 4 | expires: 2026-03-20"], [(1, 41, [4])], [4], 0),
+    (["- [3] {1}", "- [3, 4] {0}"], [(1, None, []), (0, None, [])], [], 0),
+    (["- {4} | EXPIRES: 20260320", "- {1} | EXPIRES: 2026-W12-5"], [(4, None, []), (1, None, [])], [], 0),
+    (["- {1} | SAID: ²"], [(1, None, [])], [], 1),
+    (["- {0}", "", "- {1}"], [(0, None, []), (1, None, [])], [], 0)])
 def test_guard_the_parser_reads_each_lines_edge_cases_as_slice_two_built_them(lang, rows, facts, retire, dropped):
     result = _parse([row.format(*FACTS[lang]) for row in rows], {3, 4}, {41})
-    assert [(f.content, f.message_id, f.replaces, f.restates, f.expires_on) for f in result.facts] == [
-        (FACTS[lang][i], said, replaces, [], expires) for i, said, replaces, expires in facts]
+    assert [(f.content, f.message_id, f.replaces, f.restates) for f in result.facts] == [
+        (FACTS[lang][i], said, replaces, []) for i, said, replaces in facts]
+    assert result.retire_ids == retire and result.dropped == dropped
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+@pytest.mark.parametrize("rows, facts, retire, dropped", [
+    (["- | SAID: 99 | REPLACES: 7", "- {1}"], [(1, None, [])], [], 2),
+    (["- | SAID: 41 | REPLACES: 3 | RESTATES: 4", "- {1}"], [(1, None, [])], [], 3),
+    (["- {0} | REPLACES: 7, 7"], [(0, None, [])], [], 1),
+    (["- {0} | REPLACES: 7 | REPLACES: 7, 3"], [(0, None, [3])], [3], 1)])
+def test_ids_on_a_line_with_no_fact_and_repeated_ids_are_each_counted_once(lang, rows, facts, retire, dropped):
+    result = _parse([row.format(*FACTS[lang]) for row in rows], {3, 4}, {41})
+    assert [(f.content, f.message_id, f.replaces) for f in result.facts] == [
+        (FACTS[lang][i], said, replaces) for i, said, replaces in facts]
     assert result.retire_ids == retire and result.dropped == dropped
 
 
@@ -633,10 +506,10 @@ ID = st.integers(1, 20)
 
 
 @given(fact_ids=st.sets(ID), turn_ids=st.sets(ID), lines=st.lists(
-    st.tuples(st.sampled_from(POOL), st.none() | ID, st.lists(ID, unique=True, max_size=3),
-              st.lists(ID, unique=True, max_size=3)), min_size=1, max_size=5))
+    st.tuples(st.sampled_from(POOL + [""]), st.none() | ID, st.lists(ID, max_size=3),
+              st.lists(ID, max_size=3)), min_size=1, max_size=5))
 def test_only_shown_ids_survive_and_every_cited_id_is_kept_or_counted(fact_ids, turn_ids, lines):
-    rows = [f"- {c}" + (f" | SAID: {s}" if s else "") + (f" | REPLACES: {', '.join(map(str, r))}" if r else "")
+    rows = [f"- {c}".rstrip() + (f" | SAID: {s}" if s else "") + (f" | REPLACES: {', '.join(map(str, r))}" if r else "")
             + (f" | RESTATES: {', '.join(map(str, t))}" if t else "") for c, s, r, t in lines]
     with patch.multiple("config", MEMORY_MAX_NEW_FACTS=10, MEMORY_MAX_RETIRE_IDS=100):
         result = _parse(rows, fact_ids, turn_ids)
@@ -644,7 +517,7 @@ def test_only_shown_ids_survive_and_every_cited_id_is_kept_or_counted(fact_ids, 
     assert all(i in fact_ids for f in result.facts for i in f.replaces)
     assert all(i in result.retire_ids for f in result.facts for i in f.restates)
     kept = sum((f.message_id is not None) + len(f.replaces) + len(f.restates) for f in result.facts)
-    cited = sum((s is not None) + len(r) + len(t) for _, s, r, t in lines)
+    cited = sum((s is not None) + len(set(r)) + len(set(t)) for _, s, r, t in lines)
     assert result.dropped + kept == cited
 
 

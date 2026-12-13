@@ -82,7 +82,9 @@ def test_the_estimate_is_printed_with_the_briefs_lines_and_nothing_is_created(tm
     from core.memory_manager import distillation_prompt
     db, user = _copy(tmp_path)
     before = sorted(os.listdir(tmp_path))
-    tokens_in = len(distillation_prompt(TURNS[:15], [], get_user(db, user), "es")) // 4
+    from core.prompt import stamp_time
+    turns = [(i + 1, stamp_time(TURNS[i], (T0 + timedelta(minutes=i)).replace(tzinfo=UTC), "UTC")) for i in range(15)]
+    tokens_in = len(distillation_prompt(turns, [], get_user(db, user), "es", today=date(2026, 3, 10))) // 4
     cost = (tokens_in * 1.0 + 200 * 2.0) / 1_000_000
     with patch.multiple("config", MEMORY_TRIGGER_EXCHANGES=15, MEMORY_TRIGGER_SECONDS=1200):
         code = _main(db, user, tmp_path, "--models", "openai/gpt-6-luna=1/2", "deepseek:deepseek-chat")
@@ -136,7 +138,7 @@ def test_each_refusal_exits_2_before_anything_is_written(tmp_path, kind):
     assert sorted(os.listdir(tmp_path)) == before
 
 
-CHANGE = "HAS_CHANGES: yes\nNEW_FACTS:\n- {}\nRETIRE_IDS: 1"
+CHANGE = "HAS_CHANGES: yes\nNEW_FACTS:\n- {} | REPLACES: 1"
 ADD = "HAS_CHANGES: yes\nNEW_FACTS:\n- {}"
 ONE, TWO = "acme/probe-one", "acme/probe-two"
 LANGS = ("en", "es")
@@ -180,13 +182,13 @@ def _go(db, user, tmp_path, answers, *models, extra=()):
     return code, seen, client
 
 
-def _line(model, errors="0 (-)", rejected=0, added=0, retired=0, start=0, end=0, median=0, batches=2):
+def _line(model, errors="0 (-)", rejected=0, added=0, retired=0, start=0, end=0, median=0, batches=2, dropped=0):
     return (f"{model}: batches {batches}, errors {errors}, rejected {rejected}, added {added}, retired {retired}, "
-            f"facts {start} -> {end}, median added {median} chars")
+            f"facts {start} -> {end}, median added {median} chars, dropped {dropped}")
 
 
-@pytest.mark.parametrize("lang, start, new", [("en", "lives in Lisbon", "lives in Porto"),
-                                              ("es", "vive en Lisboa", "vive en Oporto")])
+@pytest.mark.parametrize("lang, start, new", [("en", "lives in Bergen", "lives in Oslo"),
+                                              ("es", "vive en Bergen", "vive en Oslo")])
 def test_each_model_replays_from_the_same_start_with_each_batchs_changes_applied_before_the_next(
         tmp_path, capsys, lang, start, new):
     db, user = _replay_copy(tmp_path, lang, start=start)
@@ -249,21 +251,19 @@ def test_the_exit_and_the_error_kinds_follow_which_calls_raised(tmp_path, capsys
     assert "\n  +" not in (tmp_path / "report.json").read_text()
 
 
-@pytest.mark.parametrize("wording, tail", [("today", ""), ("short", ", dropped 0")])
 @pytest.mark.parametrize("lang, facts", [
     ("en", ["likes tea", "likes rain", "likes chess", "likes jazz", "likes maps", "likes figs"]),
     ("es", ["le gusta el té", "le gusta la lluvia", "le gusta el ajedrez", "le gusta el jazz",
             "le gustan los mapas", "le gustan los higos"])])
-def test_an_answer_past_the_cap_is_counted_rejected_and_adds_nothing(tmp_path, capsys, lang, facts, wording, tail):
+def test_an_answer_past_the_cap_is_counted_rejected_and_adds_nothing(tmp_path, capsys, lang, facts):
     db, user = _replay_copy(tmp_path, lang, count=2)
     answer = "HAS_CHANGES: yes\nNEW_FACTS:\n" + "\n".join(f"- {fact}" for fact in facts)
-    code, _, _ = _go(db, user, tmp_path, {ONE: [answer]}, extra=("--wording", wording))
+    code, _, _ = _go(db, user, tmp_path, {ONE: [answer]})
     assert code == 0
-    assert _line(ONE, rejected=1, batches=1) + tail in capsys.readouterr().out.splitlines()
+    assert _line(ONE, rejected=1, batches=1) in capsys.readouterr().out.splitlines()
     assert not any(fact in (tmp_path / "report.json").read_text() for fact in facts)
 
 
-SHORT = ("--wording", "short")
 ZONE = "Etc/GMT-13"
 STORY = {"en": ("lives in Bergen, keeps bees", "lives in Oslo", "keeps bees", "has a flight on 2026-03-20"),
          "es": ("vive en Bergen, cría abejas", "vive en Oslo", "cría abejas", "tiene un vuelo el 2026-03-20")}
@@ -281,18 +281,16 @@ def test_guard_short_wording_replays_with_ids_local_stamps_and_the_users_date_an
     first, second, _ = _ids(db, user)
     answer = (f"HAS_CHANGES: yes\nNEW_FACTS:\n- {oslo} | SAID: {first} | REPLACES: 1\n"
               f"- {bees} | SAID: {first} | RESTATES: 1\n- {flight} | SAID: {second} | EXPIRES: 2026-03-20")
-    code, seen, _ = _go(db, user, tmp_path, {ONE: [answer, "HAS_CHANGES: no"]}, extra=SHORT)
+    code, seen, _ = _go(db, user, tmp_path, {ONE: [answer, "HAS_CHANGES: no"]})
     assert code == 0
     assert f"[{first}] [2026-03-11 01:00] {TURNS[0]}" in seen[0][1]
     assert "Today, in the user's time zone: 2026-03-11" in seen[0][1].splitlines()
     assert oslo in seen[1][1] and start not in seen[1][1]
     lengths = sorted(len(text) for text in (oslo, bees, flight))
-    assert _line(ONE, added=3, retired=1, start=1, end=3, median=lengths[1]) + ", dropped 0" in capsys.readouterr().out.splitlines()
+    assert _line(ONE, added=3, retired=1, start=1, end=3, median=lengths[1]) in capsys.readouterr().out.splitlines()
     report = (tmp_path / "report.json").read_text()
-    for content, said, replaces, restates, expires in (
-            (oslo, "01:00", start, "-", "-"), (bees, "01:00", "-", start, "-"), (flight, "01:21", "-", "-", "2026-03-20")):
-        assert (f"  > {content} | said 2026-03-11 {said} | replaces: {replaces} | restates: {restates} | expires: {expires}"
-                in report.splitlines())
+    for content, said, replaces, restates in ((oslo, "01:00", start, "-"), (bees, "01:00", "-", start), (flight, "01:21", "-", "-")):
+        assert f"  > {content} | said 2026-03-11 {said} | replaces: {replaces} | restates: {restates}" in report.splitlines()
     assert not any(TURNS[i] in report for i in range(3))
 
 
@@ -305,17 +303,17 @@ def test_guard_nothing_is_retired_on_a_dropped_id_nor_by_a_fact_that_did_not_lan
     ids = _ids(db, user)
     fact = (f"{new} | SAID: {ids[2]} | REPLACES: 99" if case == "dropped" else
             f"{start} | SAID: {ids[0]} | REPLACES: 1\n- {kept} | SAID: {ids[0]} | RESTATES: 1")
-    code, _, _ = _go(db, user, tmp_path, {ONE: [ADD.format(fact), "HAS_CHANGES: no"]}, extra=SHORT)
+    code, _, _ = _go(db, user, tmp_path, {ONE: [ADD.format(fact), "HAS_CHANGES: no"]})
     assert code == 0
     out = capsys.readouterr().out.splitlines()
     report = (tmp_path / "report.json").read_text()
     if case == "dropped":
-        assert _line(ONE, added=1, retired=0, start=1, end=2, median=len(new)) + ", dropped 2" in out
-        assert f"  > {new} | said - | replaces: - | restates: - | expires: -" in report.splitlines()
+        assert _line(ONE, added=1, retired=0, start=1, end=2, median=len(new), dropped=2) in out
+        assert f"  > {new} | said - | replaces: - | restates: -" in report.splitlines()
     else:
-        assert _line(ONE, added=1, start=1, end=2, median=len(kept)) + ", dropped 0" in out
+        assert _line(ONE, added=1, start=1, end=2, median=len(kept)) in out
         assert report.count("\n  >") == 1
-        assert f"  > {kept} | said 2026-03-10 12:00 | replaces: - | restates: {start} | expires: -" in report.splitlines()
+        assert f"  > {kept} | said 2026-03-10 12:00 | replaces: - | restates: {start}" in report.splitlines()
     assert f"- {start}" in [row.strip() for row in report.split("Active at the end:")[1].splitlines()]
 
 
@@ -324,21 +322,10 @@ def test_guard_todays_date_is_the_last_turns_in_the_users_zone_across_local_midn
     db, user = _replay_copy(tmp_path, lang, count=0, timezone="Etc/GMT-12")
     for i, minutes in enumerate((-10, 5, 30)):
         _msg(db, user, TURNS[i], _at(minutes=minutes))
-    code, seen, _ = _go(db, user, tmp_path, {ONE: ["HAS_CHANGES: no"]}, extra=SHORT)
+    code, seen, _ = _go(db, user, tmp_path, {ONE: ["HAS_CHANGES: no"]})
     assert code == 0
     assert "[2026-03-10 23:50]" in seen[0][1]
     assert "Today, in the user's time zone: 2026-03-11" in seen[0][1].splitlines()
-
-
-def test_the_estimate_under_short_wording_prices_the_short_prompt(tmp_path, capsys):
-    from core.memory_manager import distillation_prompt
-    from core.prompt import stamp_time
-    db, user = _copy(tmp_path)
-    turns = [(i + 1, stamp_time(TURNS[i], (T0 + timedelta(minutes=i)).replace(tzinfo=UTC), "UTC")) for i in range(15)]
-    tokens_in = len(distillation_prompt(turns, [], get_user(db, user), "es", wording="short", today=date(2026, 3, 10))) // 4
-    with patch.multiple("config", MEMORY_TRIGGER_EXCHANGES=15, MEMORY_TRIGGER_SECONDS=1200):
-        assert _main(db, user, tmp_path, *SHORT, "--models", "deepseek:deepseek-chat") == 0
-    assert f"deepseek:deepseek-chat: 1 calls, ~{tokens_in} tokens in," in capsys.readouterr().out.splitlines()[1]
 
 
 def test_a_copy_whose_turns_close_no_batch_is_refused_before_any_call(tmp_path, capsys):
@@ -385,7 +372,7 @@ def test_the_short_replay_shows_each_reply_after_its_turn_and_a_said_naming_a_re
     ids = _ids(db, user)
     fact = STORY[lang][1]
     answers = {ONE: [ADD.format(f"{fact} | SAID: {ids[1]}"), "HAS_CHANGES: no"]}
-    code, seen, _ = _go(db, user, tmp_path, answers, extra=SHORT)
+    code, seen, _ = _go(db, user, tmp_path, answers)
     assert code == 0
     lines = seen[0][1].splitlines()
     at = lines.index(f"[{ids[0]}] [2026-03-10 12:00] {TURNS[0]}")
@@ -393,13 +380,31 @@ def test_the_short_replay_shows_each_reply_after_its_turn_and_a_said_naming_a_re
     assert not any("ZMARK" in prompt for _, prompt in seen)
     out, report = capsys.readouterr().out, (tmp_path / "report.json").read_text()
     assert [line for line in out.splitlines() if line.startswith(f"{ONE}: batches")][-1].endswith(", dropped 1")
-    assert f"  > {fact} | said - | replaces: - | restates: - | expires: -" in report.splitlines()
+    assert f"  > {fact} | said - | replaces: - | restates: -" in report.splitlines()
     assert not any(text in report + out for text in (reply[:30], "Anotado", "Noted"))
 
 
-@pytest.mark.parametrize("lang", LANGS)
-def test_guard_todays_wording_replay_never_carries_a_reply(tmp_path, lang):
-    db, user, reply = _reply_copy(tmp_path, lang)
-    code, seen, _ = _go(db, user, tmp_path, {ONE: ["HAS_CHANGES: no", "HAS_CHANGES: no"]})
-    assert code == 0 and seen
-    assert not any(reply[:30] in prompt or "TABRIS:" in prompt or "Anotado" in prompt or "Noted" in prompt for _, prompt in seen)
+def test_the_estimate_runs_without_a_report_path(tmp_path, capsys):
+    from tools.probe_memory import main
+    db, user = _copy(tmp_path)
+    before = sorted(os.listdir(tmp_path))
+    with patch.multiple("config", MEMORY_TRIGGER_EXCHANGES=15, MEMORY_TRIGGER_SECONDS=1200):
+        assert main([db, str(user)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "turns 16, batches 1, pending 1"
+    assert sorted(os.listdir(tmp_path)) == before
+
+
+@pytest.mark.parametrize("case", ["no-report", "empty-report", "no-copy"])
+def test_a_run_without_a_report_path_is_refused_before_any_call(tmp_path, capsys, case):
+    from tools.probe_memory import main
+    db, user = _copy(tmp_path)
+    if case == "no-copy":
+        db = str(tmp_path / "missing.db")
+    report_args = ["--report", ""] if case == "empty-report" else []
+    before = sorted(os.listdir(tmp_path))
+    with patch("tools.probe_memory.call_model", create=True) as call, patch("tools.probe_memory._client", create=True) as client:
+        assert main([db, str(user), "--run", *report_args, "--models", "acme/probe-one"]) == 2
+    captured = capsys.readouterr()
+    assert captured.err == "--run needs --report, a path outside the repository\n" and captured.out == ""
+    assert not call.called and not client.called
+    assert sorted(os.listdir(tmp_path)) == before

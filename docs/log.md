@@ -8,6 +8,10 @@
 > whoever runs Tabris (`CHANGELOG.md`). Why a decision was taken is `docs/decisions.md`; what is
 > pending is `docs/roadmap.md`.
 
+## 2026-12-13 — Item 35g's Goal closed: short facts, retired only on contradiction, with links
+
+Production distills short facts, one subject each, from user turns and replies cut to 500 characters. A fact is retired only by one that contradicts it, linked in `fact_links` with date and message. `memory` roster: deepseek-chat, inkling-2-small, gpt-6-luna. Against a 32-fact reference list, models kept 4–9 user facts; the losses were in the input and rule, not the model. DEF-24 (offering to save on every turn) was not reproduced, by a 2-conversation probe lot or the real CLI, so the persona is unchanged. Real vs estimated: 9 slices + a probe lot vs 4 + 3t; about 0.62 USD + 0.21 separate vs 0.25–0.55; 6 sessions vs 2.
+
 ## 2026-12-06 — Item 35g's Framing closed: short facts, retired only on contradiction
 
 **Owner, C:** A now — short facts in today's database, a fact retired only by one that contradicts it, with a link, a date and the message — and a graph memory kept under D14's trigger rather than tried now; D24, `docs/35g/framing.md`. The owner still feels a graph could help, so the probe counts the cases a relation between facts would have answered. The graph was not added to the workspace's `ideas.md` as option C said: D14 already queues it with its trigger, and one source is kept. **Next:** item 35g as a Feature, its Goal's page.
