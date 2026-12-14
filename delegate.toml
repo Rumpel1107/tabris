@@ -59,3 +59,8 @@ paths = ["*.sql"]
 # jscpd's default (the method's references/delegated-build.md).
 min_tokens = 50
 paths = ["core/*.py", "channels/*.py", "tools/*.py", "config.py", "tests/*.py"]
+
+[mutation]
+# The server code a Goal's close reads for tangled and repeated functions (the method's phases/8-close.md). Tabris
+# has no screens, so no `files`.
+server = ["core/*.py", "channels/*.py", "tools/*.py", "config.py"]

@@ -1,10 +1,12 @@
 # Changelog
 
-Internal: written for whoever runs or tests this. Newest on top, one section per tag, entries
-grouped by what a reader would notice, each written in the change that earns it.
+What each version changes in what a person using Tabris sees or does, in their words: nothing
+internal, no defect or item ids. Newest on top, one section per tag, entries grouped by what a
+reader would notice, each written in the change that earns it. Entries before `v0.2.10` may
+still cite ids.
 
-Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in `PLAN.md` and
-in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
+Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in
+`docs/framing.md` and in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
 ## [v0.2.9] — 2026-12-13
 

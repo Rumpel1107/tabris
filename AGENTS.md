@@ -1,7 +1,7 @@
 # AGENTS.md
 
-Entry point for any AI agent (or human) working on this repository. This file holds no rules
-of its own — it names where they live, so there is nothing here to drift out of sync.
+> **What goes in here:** the entry point for any AI agent (or human) working on this repository — where each rule lives.
+> **What stays out:** any rule of its own, and any state: it names where they live, so there is nothing here to drift out of sync.
 
 - **How this project is run** — setup, tests, code conventions and documentation upkeep: @CONTRIBUTING.md
 - **What is pending:** [`docs/roadmap.md`](docs/roadmap.md). Read it first when picking up work.

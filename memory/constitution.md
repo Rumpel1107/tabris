@@ -1,8 +1,8 @@
 # Constitution
 
-What this project never negotiates. Principles only — how the project is run is
-`CONTRIBUTING.md`, what is pending is `docs/roadmap.md`, what phase follows which is the
-`/method` skill.
+> **What goes in here:** what this project never negotiates. Principles only.
+> **What stays out:** how the project is run, in `CONTRIBUTING.md`; what is pending, `docs/roadmap.md`;
+> what phase follows which, the `/method` skill.
 
 This project builds a personal, always-on AI assistant. Its differential is not raw reasoning —
 it is persistent memory, ownership, availability, and the input modalities the owner actually

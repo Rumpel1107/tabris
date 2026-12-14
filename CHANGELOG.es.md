@@ -1,6 +1,6 @@
 # Registro de cambios
 
-Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
+Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió en lo que ve o hace quien usa Tabris, en sus palabras, sin nada interno ni ids de defectos. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
 ## [v0.2.9] — 2026-12-13
 
