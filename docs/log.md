@@ -12,6 +12,7 @@
 
 | Date | Entry |
 |---|---|
+| 2026-12-14 | v0.2.10 in service; item 66's Goal closed: facts by relevance |
 | 2026-12-14 | Aligned with the method |
 | 2026-12-13 to 2026-12-14 | v0.2.9 in service; search by meaning over facts is due |
 | 2026-12-13 | v0.2.8 in service; its security review's four findings fixed |
@@ -86,9 +87,13 @@
 | 2026-06 | Zero local-model dependency (the pivot away from Ollama) |
 | Before 2026-06-24 | Memory becomes a real database |
 
+## 2026-12-14 — v0.2.10 in service; item 66's Goal closed: facts by relevance
+
+In service at 22:33 UTC. A turn carries the 5 newest facts plus the 10 nearest by meaning (`baai/bge-m3`), within 8,000 characters; words and recency when the call fails or a vector is missing (D26, MEM-8 to MEM-17). Probe on the owner's cases: meaning 86% at 10, fused with words 76%, words 71%. Live: the first turn fell back (`incomplete`) and wrote all 56 vectors; the next carried 15 of 56 by meaning, 4,833 characters of 26,920. Review: two reviewers, five fixes built as one slice. Real against estimated: 7 slices against 3 plus corrections, 9 rounds against 5–7, 0.233 USD against 0.30–0.60, 2 sessions.
+
 ## 2026-12-14 — Aligned with the method
 
-Up to c6dc7b0; then 0634af7 (the round tool's forms, nothing in Tabris) and c6dc7b0 (deploy adoption rehearses two runs by hand — for item 67; estimates price the review and the tail of corrections — from the next Goal). Before, up to ae2a28f; first up to 94cee13, 113 rule commits read, then 1 on delegated rounds, stated in no Tabris file. Applied: log entries since 2026-11-26 cut to 800 characters and an index at the log's head; the opening what-goes-in block in `AGENTS.md`, `CONTRIBUTING.md` and the constitution; the suite run through the method's queue; Goal pages in `docs/goals/`; the deploy's security review as the method's stand-in, `tools/review.py` plus Gitleaks; occasion procedures moved to `docs/operations.md`; the changelogs written for the person who uses Tabris, no ids; `[mutation] server` declared; the roadmap one line an item. Left as items: the deploy built on the homelab and signed (67), test users made in one place (68).
+Up to c6dc7b0, 116 rule commits read; the last two change nothing now (deploy rehearsal: item 67; estimates: the next Goal). Applied: log entries cut to 800 characters and an index at its head; the what-goes-in block in `AGENTS.md`, `CONTRIBUTING.md` and the constitution; the suite through the method's queue; Goal pages in `docs/goals/`; the deploy's security review, `tools/review.py` plus Gitleaks; procedures in `docs/operations.md`; changelogs for the person who uses Tabris; `[mutation] server`; the roadmap one line an item. Left as items: the deploy built on the homelab and signed (67), test users made in one place (68).
 
 ## 2026-12-13 to 2026-12-14 — v0.2.9 in service; search by meaning over facts is due
 
