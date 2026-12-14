@@ -16,6 +16,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from core.db import deactivate_fact, deactivate_message, create_user, create_user_with_channel, delete_messages_before, get_facts, get_instructions, get_last_message_time, get_messages, get_user, get_user_channels, get_user_records, init_db, register_user_channel, retire_instruction, save_fact, save_instruction, save_message, update_user_profile, _connect
+from core import db as core_db
 
 
 class TestInitDb(unittest.TestCase):
@@ -740,6 +741,59 @@ def test_retire_fact_retires_and_links_only_the_users_active_fact(tmp_path, lang
         return
     assert [f["is_active"] for f in after] == [0, 1] and after[0]["retired_at"] and before[0]["retired_at"] is None
     assert _link_rows(db_path) == [(user_id, old_id, new_id, "replaced_by", said_id), (user_id, old_id, new_id, "restated_as", None)]
+
+
+TOBY = ["has a dog named Toby", "tiene un perro llamado Toby"]
+
+
+def _two_users(db_path):
+    init_db(db_path)
+    return create_user(db_path, "Ana"), create_user(db_path, "Lena")
+
+
+@pytest.mark.parametrize("text", TOBY)
+def test_fact_vectors_table_and_save_rules(tmp_path, text):
+    db_path = str(tmp_path / "test.db")
+    a, b = _two_users(db_path)
+    mine, theirs = save_fact(db_path, a, text), save_fact(db_path, b, text)
+    with contextlib.closing(_connect(db_path)) as conn:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(fact_vectors)")]
+    assert columns == ["fact_id", "user_id", "model", "vector", "created_at"]
+    assert core_db.save_fact_vectors(db_path, a, "m1", [(theirs, [0.5])]) == 0
+    assert core_db.save_fact_vectors(db_path, a, "m1", [(mine, [0.5])]) == 1
+    assert core_db.save_fact_vectors(db_path, a, "m1", [(mine, [0.5])]) == 0
+    with contextlib.closing(_connect(db_path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM fact_vectors").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("text", TOBY)
+def test_get_facts_without_vector_lists_the_missing_newest_first(tmp_path, text):
+    db_path = str(tmp_path / "test.db")
+    a, b = _two_users(db_path)
+    done, other_model, missing, retired = (save_fact(db_path, a, f"{text} {n}") for n in range(4))
+    save_fact(db_path, b, text)
+    deactivate_fact(db_path, a, retired)
+    core_db.save_fact_vectors(db_path, a, "m1", [(done, [0.5])])
+    core_db.save_fact_vectors(db_path, a, "m2", [(other_model, [0.5])])
+
+    assert [f["id"] for f in core_db.get_facts_without_vector(db_path, a, "m1", 10)] == [missing, other_model]
+    assert [f["id"] for f in core_db.get_facts_without_vector(db_path, a, "m1", 1)] == [missing]
+
+
+@pytest.mark.parametrize("text", TOBY)
+def test_get_fact_vectors_returns_only_the_users_active_vectors_of_the_model(tmp_path, text):
+    db_path = str(tmp_path / "test.db")
+    a, b = _two_users(db_path)
+    kept, other_model, retired = (save_fact(db_path, a, f"{text} {n}") for n in range(3))
+    theirs = save_fact(db_path, b, text)
+    core_db.save_fact_vectors(db_path, a, "m1", [(kept, [0.5, -1.25]), (retired, [1.0])])
+    core_db.save_fact_vectors(db_path, a, "m2", [(other_model, [2.0])])
+    core_db.save_fact_vectors(db_path, b, "m1", [(theirs, [3.0])])
+    deactivate_fact(db_path, a, retired)
+
+    assert core_db.get_fact_vectors(db_path, a, "m1") == {kept: [0.5, -1.25]}
+    with contextlib.closing(_connect(db_path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM fact_vectors WHERE fact_id=?", (retired,)).fetchone()[0] == 1
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from core.db import create_link_code, create_user, create_user_with_channel, deactivate_user, delete_user_completely, find_link_code, find_user_by_key, get_deactivated_users, get_user, init_db, reactivate_user, redeem_link_code, register_user_channel, save_fact, save_instruction, save_message, _connect
+from core import db as core_db
 
 
 class TestUserChannels(unittest.TestCase):
@@ -208,8 +209,14 @@ def _rows_of_user(db_path, user_id):
             table: conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {column}=?", (user_id,)).fetchone()[0]
             for table, column in (("users", "id"), ("facts", "user_id"), ("instructions", "user_id"),
                                   ("messages", "user_id"), ("user_channels", "user_id"), ("link_codes", "user_id"),
-                                  ("fact_links", "user_id"))
+                                  ("fact_links", "user_id"), ("fact_vectors", "user_id"))
         }
+
+
+def _fact_with_vector(db_path, user_id, content):
+    fact_id = save_fact(db_path, user_id, content)
+    core_db.save_fact_vectors(db_path, user_id, "m1", [(fact_id, [0.5, -1.25])])
+    return fact_id
 
 
 def test_delete_user_completely_leaves_no_row_in_any_table(tmp_path):
@@ -222,7 +229,9 @@ def test_delete_user_completely_leaves_no_row_in_any_table(tmp_path):
     save_message(db_path, user_id, "user", "hola")
     create_link_code(db_path, user_id)
     retire_fact(db_path, user_id, old_id, [(new_id, "replaced_by", None)])
+    core_db.save_fact_vectors(db_path, user_id, "m1", [(new_id, [0.5])])
     assert _rows_of_user(db_path, user_id)["fact_links"] == 1
+    assert _rows_of_user(db_path, user_id)["fact_vectors"] == 1
 
     delete_user_completely(db_path, user_id)
 
@@ -234,13 +243,13 @@ def test_delete_user_completely_touches_nobody_else(tmp_path):
     init_db(db_path)
     leaving = create_user_with_channel(db_path, "Ana", "discord", "key-1")
     staying = create_user_with_channel(db_path, "Lena", "cli", "key-2")
-    save_fact(db_path, leaving, "likes tea")
-    save_fact(db_path, staying, "likes coffee")
+    _fact_with_vector(db_path, leaving, "likes tea")
+    _fact_with_vector(db_path, staying, "likes coffee")
     save_message(db_path, staying, "user", "hola")
 
     delete_user_completely(db_path, leaving)
 
-    assert _rows_of_user(db_path, staying) == {"users": 1, "facts": 1, "instructions": 0, "messages": 1, "user_channels": 1, "link_codes": 0, "fact_links": 0}
+    assert _rows_of_user(db_path, staying) == {"users": 1, "facts": 1, "instructions": 0, "messages": 1, "user_channels": 1, "link_codes": 0, "fact_links": 0, "fact_vectors": 1}
 
 
 class _ConnectionFailingOnTheUserRow:
@@ -271,13 +280,13 @@ def test_delete_user_completely_is_all_or_nothing(tmp_path):
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
     user_id = create_user_with_channel(db_path, "Ana", "discord", "key-1")
-    save_fact(db_path, user_id, "likes tea")
+    _fact_with_vector(db_path, user_id, "likes tea")
 
     with patch("core.db._connect", lambda path: _ConnectionFailingOnTheUserRow(_connect(path))):
         with pytest.raises(sqlite3.OperationalError):
             delete_user_completely(db_path, user_id)
 
-    assert _rows_of_user(db_path, user_id) == {"users": 1, "facts": 1, "instructions": 0, "messages": 0, "user_channels": 1, "link_codes": 0, "fact_links": 0}
+    assert _rows_of_user(db_path, user_id) == {"users": 1, "facts": 1, "instructions": 0, "messages": 0, "user_channels": 1, "link_codes": 0, "fact_links": 0, "fact_vectors": 1}
 
 
 def test_an_account_erased_by_the_code_of_an_earlier_tag_takes_its_instructions_with_it(tmp_path):
@@ -294,6 +303,24 @@ def test_an_account_erased_by_the_code_of_an_earlier_tag_takes_its_instructions_
             conn.execute("DELETE FROM users WHERE id=?", (user_id,))
 
     assert set(_rows_of_user(db_path, user_id).values()) == {0}
+
+
+def test_an_account_erased_by_the_code_of_an_earlier_tag_takes_its_vectors_with_it(tmp_path):
+    db_path = str(tmp_path / "test.db")
+    init_db(db_path)
+    erased = create_user_with_channel(db_path, "Ana", "discord", "key-1")
+    staying = create_user_with_channel(db_path, "Lena", "cli", "key-2")
+    _fact_with_vector(db_path, erased, "likes tea")
+    _fact_with_vector(db_path, staying, "likes coffee")
+
+    with contextlib.closing(_connect(db_path)) as conn:
+        with conn:
+            for table in ("link_codes", "user_channels", "messages", "fact_links", "facts", "instructions"):
+                conn.execute(f"DELETE FROM {table} WHERE user_id=?", (erased,))
+            conn.execute("DELETE FROM users WHERE id=?", (erased,))
+
+    assert set(_rows_of_user(db_path, erased).values()) == {0}
+    assert _rows_of_user(db_path, staying)["fact_vectors"] == 1
 
 
 def test_redeem_rejects_deactivated_account_even_with_a_valid_code(tmp_path):

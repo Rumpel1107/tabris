@@ -219,30 +219,41 @@ def _write_report(path: str, reports: list[tuple[str, dict]]) -> None:
             for link in batch.get("links", []):
                 lines.append(f"  > {link['content']} | said {link['said']} | replaces: {'; '.join(link['replaces']) or '-'} | restates: {'; '.join(link['restates']) or '-'}")
         lines.extend(["Active at the end:", *(f"- {fact}" for fact in result["active"]), ""])
+    write_owner_only(path, "\n".join(lines))
+
+
+def report_path_error(path: str) -> str | None:
+    """Return why a report path cannot be used."""
+    report_path = Path(path)
+    if report_path.resolve().is_relative_to(Path(config.BASE_DIR).resolve()):
+        return "report path must be outside the repository"
+    report_exists = report_path.exists()
+    if (not report_path.parent.is_dir()
+            or (report_exists and not report_path.is_file())
+            or (report_path.is_symlink() and not report_exists)):
+        return "report path must be a file in an existing directory"
+    if not os.access(
+            report_path if report_exists else report_path.parent,
+            os.W_OK if report_exists else os.W_OK | os.X_OK):
+        return "report path is not writable"
+    return None
+
+
+def write_owner_only(path: str, text: str) -> None:
+    """Write text to a file with owner-only permissions."""
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(descriptor, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as report:
-        report.write("\n".join(lines))
+        report.write(text)
 
 
 def main(argv=None) -> int:
     """Print the batches and estimated replay cost without calling a model."""
     args = build_parser().parse_args(argv)
-    if args.report and Path(args.report).resolve().is_relative_to(Path(config.BASE_DIR).resolve()):
-        print("report path must be outside the repository", file=sys.stderr)
-        return 2
     if args.report:
-        report_path = Path(args.report)
-        report_exists = report_path.exists()
-        if (not report_path.parent.is_dir()
-                or (report_exists and not report_path.is_file())
-                or (report_path.is_symlink() and not report_exists)):
-            print("report path must be a file in an existing directory", file=sys.stderr)
-            return 2
-        if not os.access(
-                report_path if report_exists else report_path.parent,
-                os.W_OK if report_exists else os.W_OK | os.X_OK):
-            print("report path is not writable", file=sys.stderr)
+        error = report_path_error(args.report)
+        if error:
+            print(error, file=sys.stderr)
             return 2
     if args.run and not args.report:
         print("--run needs --report, a path outside the repository", file=sys.stderr)

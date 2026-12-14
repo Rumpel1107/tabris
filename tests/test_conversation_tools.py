@@ -632,7 +632,7 @@ def test_handle_turn_lists_the_facts_as_they_stand_after_the_turn_retired_one(mo
             providers.ChatResponse(content="Listo. Queda esto:\n{{FACTS}}", tool_calls=None),
         ]
 
-        reply = handle_turn(session, f"olvida el {gone} y dime qué recuerdas", "general", db_path)
+        reply = handle_turn(session, f"olvida el {gone} y dime qué recuerdas", "general", db_path, persona="PERSONA")
 
         # the set loaded for this turn's system prompt still held the retired fact: this list cannot
         assert reply == f"Listo. Queda esto:\n- [{kept}] vive en New York"

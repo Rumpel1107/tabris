@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from core.account import deactivate_account, export_user, purge_account, purge_due_accounts, purge_old_messages, reactivate_account
 from core.db import _connect, create_user, create_user_with_channel, deactivate_fact, deactivate_message, get_messages, get_user, init_db, save_fact, save_message, update_user_profile
+from core import db as core_db
 
 
 @pytest.mark.parametrize("name, expected", [
@@ -30,6 +31,23 @@ def test_export_file_name_is_safe_and_led_by_the_id(name, expected):
 
         assert os.path.basename(path) == expected.format(id=user_id)
         assert os.path.dirname(path) == exports_dir
+
+
+def test_export_leaves_the_vectors_out():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = os.path.join(tmp, "test.db")
+        init_db(db_path)
+        user_id = create_user_with_channel(db_path, "Ana", "discord", "key-123")
+        fact_id = save_fact(db_path, user_id, "has a dog named Toby")
+        core_db.save_fact_vectors(db_path, user_id, "m1", [(fact_id, [0.5, -1.25])])
+
+        with patch("core.account.config.EXPORTS_DIR", os.path.join(tmp, "exports")):
+            path = export_user(db_path, user_id)
+
+        with open(path) as export_file:
+            text = export_file.read()
+        assert set(json.loads(text)) == {"user", "channels", "facts", "instructions", "messages", "fact_links"}
+        assert "vector" not in text
 
 
 def test_export_writes_every_record_without_channel_keys():

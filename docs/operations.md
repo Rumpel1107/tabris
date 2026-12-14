@@ -34,3 +34,7 @@ Its instruction lives in `distillation_prompt` in `core/memory_manager.py`, and 
 ## Changing the location prompt
 
 `location_prompt` lives in `core/onboarding.py` and `tools/probe_location.py` imports it. A change to the `router` roster runs both probes — this one and the freshness classifier's. Groq and Gemini refuse a lot sent at full speed; `--pause 2.5` and `--pause 4.5` held for them on 2026-10-16.
+
+## Probing fact selection
+
+`tools/probe_fact_recall.py COPY USER_ID CASES [--report PATH] [--models ID ...] [--timeout SECONDS] [--run]` reads a database copy by path, outside the repository, read-only, and cases from an outside JSON list of objects with `message`, optional `previous`, and `expected` fact ids. It prints word-based recall at 10, 20 and 30 and the facts block size; a report with missed fact text is created owner-only outside the repository. `--run` measures each embedding model, alone and fused with words, and each call's wait; real text reaches a model only after a check with invented text shows OpenRouter honours `config.OPENROUTER_PREFERENCES` for it. The future `embed` role changes only after this probe has run. Change the `FACTS_TURN_*` bounds only after this probe has run.

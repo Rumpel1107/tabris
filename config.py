@@ -71,7 +71,7 @@ def read_models(path: str, roles: Iterable[str]) -> dict[str, list[dict]]:
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise ModelsFileError(f"{path}: does not parse ({error})") from error
 
-    names = [*roles, "transcribe"]
+    names = [*roles, "transcribe", "embed"]
     for name in names:
         if name not in data:
             raise ModelsFileError(f"{path}: no table for '{name}'")
@@ -101,6 +101,8 @@ def read_models(path: str, roles: Iterable[str]) -> dict[str, list[dict]]:
             raise ModelsFileError(f"{path}: '{model}' names no transcription provider")
     if len({link["model"] for link in models["transcribe"]}) != 1:
         raise ModelsFileError(f"{path}: 'transcribe' models must share one model id")
+    if len(models["embed"]) != 1 or models["embed"][0]["provider"] != "openrouter":
+        raise ModelsFileError(f"{path}: 'embed' must hold one model reached through OpenRouter")
     return models
 
 # --- Memory Configuration ---
@@ -120,6 +122,10 @@ MEMORY_MAX_NEW_FACTS = 10
 MEMORY_MAX_RETIRE_IDS = 15  # retiring is reversible and bounded to facts already shown to the model; adding is the injection-relevant half
 MEMORY_REPLY_CHARS = 500
 FACTS_BLOCK_JOURNAL_CHARS = 12_000
+FACTS_WORD_MIN_CHARS = 3
+FACTS_TURN_MEANING = 10
+FACTS_TURN_RECENT = 5
+FACTS_TURN_MAX_CHARS = 8_000
 INSTRUCTIONS_WARN_AT = 20   # active instructions per user past which every save writes a warning line (item 35q, D11)
 
 # --- Database Configuration ---
@@ -138,6 +144,9 @@ MAX_HISTORY = 30    # number of recent exchanges (user+assistant) sent to the mo
 HISTORY_MAX_CHARS = 40000   # combined size of that whole window, not of one message: whichever bound runs out first wins, so one bulky turn cannot crowd out the rest of the call
 HISTORY_MESSAGE_MAX_CHARS = 10000   # one older message's share of that window when sent to the model; the latest reply is sent whole and what is stored is never cut (35u)
 PROVIDER_TIMEOUT = 15   # seconds to wait for a provider before giving up and trying the next fallback
+EMBED_TIMEOUT = 4
+EMBED_BATCH = 100
+EMBED_FILL_BATCHES = 10
 MAX_TOOL_ROUNDS = 10       # safety net: give up if a turn keeps asking for tools instead of answering
 MAX_TURN_SEARCHES = 4      # web searches a turn runs before the tools are withdrawn and the model answers with what it has (DEF-22)
 MAX_TURN_RECALLS = 4       # the same bound for searches of the stored conversation
@@ -168,6 +177,7 @@ SEARCH_TEXT_BUDGET = 16000   # page text one turn may carry in total; spent, lat
 # --- Transcription Configuration ---
 TRANSCRIBE_PROVIDERS = [link["provider"] for link in MODELS["transcribe"]]   # ordered; transcribe() tries each in turn, falls through on failure
 TRANSCRIBE_MODEL = MODELS["transcribe"][0]["model"]
+EMBED_MODEL = MODELS["embed"][0]["model"]
 AUDIO_MAX_SECONDS = 240   # reject a voice message longer than this before downloading or transcribing it
 AUDIO_SILENCE_MIN_SECONDS = 2   # a recording shorter than this carries too little signal to judge its density
 AUDIO_MIN_CHARS_PER_SECOND = 3   # from here up, a transcript thinner than this is a stock phrase written over silence

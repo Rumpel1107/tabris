@@ -8,6 +8,11 @@ still cite ids.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in
 `docs/framing.md` and in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
+## [v0.2.10] — 2026-12-14
+
+### Changed
+- Tabris now brings into each conversation only what it knows about you that relates to what you say.
+
 ## [v0.2.9] — 2026-12-13
 
 ### Fixed

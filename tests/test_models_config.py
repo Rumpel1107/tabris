@@ -16,7 +16,7 @@ FIXTURE = {
 }
 IDS = ["deepseek-chat", "openai/gpt-oss-120b", "z-ai/glm-5.2", "openai/gpt-5-nano", "z-ai/glm-5.3-flash",
        "bytedance-seed/seed-1.6-flash", "openai/gpt-oss-20b", "gemini-3.5-flash-lite", "whisper-large-v3-turbo",
-       "tencent/hy4-flash", "z-ai/glm-5.3", "deepseek/deepseek-v4.1-flash-1017", "openai/gpt-6-luna", "thinkingmachines/inkling-2-small"]
+       "tencent/hy4-flash", "z-ai/glm-5.3", "deepseek/deepseek-v4.1-flash-1017", "openai/gpt-6-luna", "thinkingmachines/inkling-2-small", "baai/bge-m3"]
 
 
 @pytest.fixture
@@ -33,6 +33,7 @@ def test_started_tabris_calls_the_same_models_in_the_same_order(started):
         assert started.AGENT_ROLES[role]["providers"] == expected
     assert started.TRANSCRIBE_PROVIDERS == ["groq"]
     assert started.TRANSCRIBE_MODEL == "whisper-large-v3-turbo"
+    assert started.EMBED_MODEL == "baai/bge-m3"
     assert started.AGENT_ROLES["general"]["temperature"] == 0.7
     assert started.AGENT_ROLES["router"]["temperature"] == 0.0
     assert started.AGENT_ROLES["vision"]["timeout"] == 40
@@ -50,6 +51,7 @@ def valid_file(**changes):
     tables = {role: json.dumps(["%s:%s" % link if link[0] != "openrouter" else link[1] for link in chain])
               for role, chain in FIXTURE.items()}
     tables["transcribe"] = '["groq:whisper-large-v3-turbo"]'
+    tables["embed"] = '["baai/bge-m3"]'
     bodies = {name: f"models = {models}" for name, models in tables.items()}
     for name, body in changes.items():
         bodies.pop(name, None) if body is None else bodies.__setitem__(name, body)
@@ -73,6 +75,11 @@ NON_EMPTY = "must hold only a non-empty list 'models' of model ids"
      "'whisper-large-v3-turbo' names no transcription provider", True),
     (valid_file(transcribe='models = ["groq:whisper-large-v3-turbo", "groq:whisper-large-v3"]'),
      "'transcribe' models must share one model id", True),
+    (valid_file(embed=None), "no table for 'embed'", True),
+    (valid_file(embed='models = ["baai/bge-m3", "intfloat/multilingual-e5-large"]'),
+     "'embed' must hold one model reached through OpenRouter", True),
+    (valid_file(embed='models = ["deepseek:deepseek-chat"]'),
+     "'embed' must hold one model reached through OpenRouter", True),
 ])
 def test_a_models_file_that_does_not_give_every_role_its_models_stops_the_start(tmp_path, text, tail, exact):
     path = str(tmp_path / "models.toml")

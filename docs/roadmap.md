@@ -16,7 +16,7 @@ Tabris stays in production, in daily use, and advances only in the waiting time 
 
 | # | Item | Status |
 |---|---|---|
-| 1 | **66** — Search by meaning over the user's facts: a turn carries only the facts relevant to the message, not all of them. Due because the facts block measured 27,165 characters a turn in service, past the 12,000 of D14's trigger (MEM-5, `docs/behaviour.md`); chosen ahead of 35k by the owner on 2026-12-14 (`docs/log.md`). Its page goes in `docs/goals/` | ⬜ next Goal, in hand. **Next session:** `slice-designer`, in the call apart, proposes its page, cut and the owner's questions (reuse first; candidates: keyword search as the deterministic first step, embeddings through the existing providers, a local model — each checked online and by probe); then the questions in one message, the estimate and the yes |
+| 1 | **66** — Search by meaning over the user's facts: a turn carries only the facts relevant to the message, not all of them. Due because the facts block measured 27,165 characters a turn in service, past the 12,000 of D14's trigger (MEM-5, `docs/behaviour.md`); chosen ahead of 35k by the owner on 2026-12-14 (`docs/log.md`). Its page: `docs/goals/facts-by-relevance.md` | 🔶 Goal open, questions answered, cap 0.70 USD (2026-12-14); state on its page |
 | 2 | **35g** — The rest of the Goal's live check after `v0.2.9`: a fact said appears once a distillation has run; fact 182, superseded by 183, retired by hand if the distillation leaves it | ⬜ |
 | 3 | **68** — Fix: what a test needs before its subject is made in one place per kind — `create_user(` is called by hand 133 times across 17 test files; one helper in `tests/conftest.py` (the method's commit `7b49c84`) | ⬜ |
 | 4 | **35k** — A precise claim the turn never received: a probe of how often a stable fact is misremembered, and one correction cycle instead of those living side by side (D8 in `docs/35j/plan.md`) | ⬜ |
@@ -74,4 +74,5 @@ Tabris stays in production, in daily use, and advances only in the waiting time 
 | **53** — Spoken replies (text-to-speech) | ⬜ |
 | **63** — When the work reaches agents that persist, read how OpenBot (`https://github.com/nightly-labs/openbot`) compacts a growing conversation, queues each agent's messages in order and keeps agents between conversations; ideas only (PolyForm Noncommercial), not its full access without approval | ⬜ |
 | **64** — An index at the head of every append-only file past about 50 entries, and `tools/layout.py` silent on Tabris (the method's `references/project-layout.md`) | ⬜ |
+| **69** — A vector batch refused for one fact's content stalls its whole window of 100 every turn: split a refused batch so the other facts get their vectors (item 66's review, 2026-12-14) | ⬜ |
 | **65** — The flow by Goal taken up: `docs/behaviour.md` started, and Tabris's files' mentions of the retired phases rewritten (the method's `phases/goal.md`) | ⬜ |

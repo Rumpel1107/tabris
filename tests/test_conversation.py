@@ -454,7 +454,7 @@ def test_handle_turn_forget_fact_tool_retires_fact_of_session_user(mock_chat):
             providers.ChatResponse(content="Listo, olvidado", tool_calls=None),
         ]
 
-        reply = handle_turn(session, "olvida ese dato", "general", db_path)
+        reply = handle_turn(session, "olvida ese dato", "general", db_path, persona="PERSONA")
 
         assert reply == "Listo, olvidado"
         assert get_facts(db_path, user_id) == []
@@ -782,3 +782,19 @@ def test_run_in_background_logs_exceptions_instead_of_losing_them(caplog):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("distillation, expected", [
+    (None, ["fill"]), (Distillation([DistilledFact("has a dog named Toby", None, [], [])]), ["apply", "fill"]),
+    (Distillation([]), ["fill"]), (Distillation([], rejected=True), ["fill"]),
+])
+def test_handle_turn_fills_the_vectors_in_the_background_after_the_distillation(tmp_path, monkeypatch, distillation, expected):
+    calls, jobs, db_path, ok = [], [], str(tmp_path / "fill.db"), providers.ChatResponse(content="ok", tool_calls=None)
+    init_db(db_path)
+    session = Session(user_id=create_user(db_path, "Lena", "es"), language="es")
+    for target, value in (("embeddings.fill_missing_vectors", lambda *a: calls.append(("fill", a))), ("run_in_background", jobs.append), ("should_trigger_memory", lambda *a: distillation is not None), ("memory_manager.analyze_memory", lambda *a, **k: distillation),
+                          ("memory_manager.apply_distillation", lambda *a: calls.append(("apply", a))), ("providers.chat", lambda *a, **k: ok)):
+        monkeypatch.setattr("core.conversation." + target, value)
+    assert handle_turn(session, "hola", "general", db_path) == "ok" and calls == [] and len(jobs) == 1
+    jobs[0]()
+    assert [name for name, _ in calls] == expected and calls[-1][1] == (db_path, session.user_id)

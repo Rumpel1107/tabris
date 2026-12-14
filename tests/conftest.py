@@ -8,6 +8,7 @@ settings.load_profile("repeatable")
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "real_verdict: the test exercises the freshness classifier itself")
+    config.addinivalue_line("markers", "real_embeddings: the test exercises the vector fill itself")
 
 
 @pytest.fixture(autouse=True)
@@ -17,4 +18,14 @@ def stable_verdict(request):
         yield
         return
     with patch("core.freshness.classify", new=lambda user_input: "stable"):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def no_embeddings(request):
+    """Every turn fills no vectors and its meaning search fails unless the test opts into the real calls, both on the common path."""
+    if request.node.get_closest_marker("real_embeddings"):
+        return (yield)
+    with patch("core.embeddings.fill_missing_vectors", new=lambda db_path, user_id: 0), \
+            patch("core.embeddings.post_embeddings", new=lambda *args, **kwargs: (None, "not called", 0.0)):
         yield

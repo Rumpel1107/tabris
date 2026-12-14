@@ -88,7 +88,7 @@
 
 ## 2026-12-14 — Aligned with the method
 
-First alignment, up to 94cee13: 113 rule commits read. Applied: log entries since 2026-11-26 cut to 800 characters and an index at the log's head; the opening what-goes-in block in `AGENTS.md`, `CONTRIBUTING.md` and the constitution; the suite run through the method's queue; Goal pages in `docs/goals/`; the deploy's security review as the method's stand-in, `tools/review.py` plus Gitleaks; occasion procedures moved to `docs/operations.md`; the changelogs written for the person who uses Tabris, no ids; `[mutation] server` declared; the roadmap one line an item. Left as items: the deploy built on the homelab and signed (67), test users made in one place (68).
+Up to c6dc7b0; then 0634af7 (the round tool's forms, nothing in Tabris) and c6dc7b0 (deploy adoption rehearses two runs by hand — for item 67; estimates price the review and the tail of corrections — from the next Goal). Before, up to ae2a28f; first up to 94cee13, 113 rule commits read, then 1 on delegated rounds, stated in no Tabris file. Applied: log entries since 2026-11-26 cut to 800 characters and an index at the log's head; the opening what-goes-in block in `AGENTS.md`, `CONTRIBUTING.md` and the constitution; the suite run through the method's queue; Goal pages in `docs/goals/`; the deploy's security review as the method's stand-in, `tools/review.py` plus Gitleaks; occasion procedures moved to `docs/operations.md`; the changelogs written for the person who uses Tabris, no ids; `[mutation] server` declared; the roadmap one line an item. Left as items: the deploy built on the homelab and signed (67), test users made in one place (68).
 
 ## 2026-12-13 to 2026-12-14 — v0.2.9 in service; search by meaning over facts is due
 

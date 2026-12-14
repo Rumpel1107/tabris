@@ -16,3 +16,6 @@ models = ["groq:openai/gpt-oss-20b", "gemini:gemini-3.5-flash-lite", "deepseek:d
 
 [transcribe]
 models = ["groq:whisper-large-v3-turbo"]
+
+[embed]
+models = ["baai/bge-m3"]

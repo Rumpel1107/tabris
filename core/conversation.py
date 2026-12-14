@@ -11,11 +11,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
-from core import freshness, memory_manager, providers
+from core import embeddings, freshness, memory_manager, providers
 from core.account import deletion_deadline
 from core.db import create_link_code, deactivate_message, get_facts, get_instructions, get_last_message_time, get_user, get_user_channels, save_fact, save_message, update_user_profile
+from core.fact_select import forget_allowed, select_facts, turn_query
 from core.onboarding import resolve_location
-from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, insert_facts_block, render_facts, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
+from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, insert_facts_block, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
 from core.recall import SEARCH_CONVERSATION_TOOL, search_conversation
 from core.search import FailedFetch, TextBudget, web_fetch, web_search
 from core.strings import MESSAGES, msg
@@ -290,7 +291,10 @@ def _run_update_profile(db_path, user_id, name=None, city=None, language=None):
         return "Nothing to update: no field was given."
     return "Profile updated — " + "; ".join(changes)
 
-def _run_forget_fact(db_path, user_id, fact_id):
+def _run_forget_fact(db_path, user_id, fact_id, turn_facts, history, language):
+    if not forget_allowed(db_path, user_id, fact_id, turn_facts, history, language):
+        logger.info(f"facts: user {user_id} — forget_fact refused an id neither carried nor shown")
+        return f"No active fact with id {fact_id}."
     forgotten = memory_manager.forget_fact(db_path, user_id, fact_id)
     if forgotten is None:
         return f"No active fact with id {fact_id}."
@@ -632,14 +636,10 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
     if persona is not None:
         # The stored profile is the record; the session only caches it, so it refreshes here.
         session.language = user_row["language"]
-        facts = get_facts(db_path, session.user_id)
-        if facts:
-            size = len(render_facts(facts, session.language))
-            limit = config.FACTS_BLOCK_JOURNAL_CHARS
-            if size > limit:
-                logger.info(
-                    f"facts: user {session.user_id} — the facts block is {size} characters, past {limit}"
-                )
+        facts = select_facts(
+            db_path, session.user_id, get_facts(db_path, session.user_id), session.language,
+            turn_query(session.conversation_history, user_input),
+        )
         system_message = {
             "role": "system",
             "content": build_system_prompt(
@@ -676,7 +676,9 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
             call_messages,
             tools=TURN_TOOLS,
             extra_executors={
-                "forget_fact": lambda fact_id: _run_forget_fact(db_path, session.user_id, fact_id),
+                "forget_fact": lambda fact_id: _run_forget_fact(
+                    db_path, session.user_id, fact_id, facts, session.conversation_history, session.language
+                ),
                 "list_facts": _run_list_facts,
                 "remember_fact": lambda content: _run_remember_fact(db_path, session.user_id, content),
                 "request_link_code": lambda: _run_request_link_code(db_path, session.user_id),
@@ -719,10 +721,10 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
     session.conversation_history[-2]["id"], session.conversation_history[-1]["id"] = session.last_turn_message_ids
     
     session.exchange_count += 1
+    user_id = session.user_id
     if should_trigger_memory(session.exchange_count, session.last_trigger_time):
         pending = list(session.conversation_history)
         watermark = session.last_analyzed_index
-        user_id = session.user_id
         language = session.language
         session.last_analyzed_index = len(session.conversation_history)
         session.exchange_count = 0
@@ -742,8 +744,11 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
                     f"memory: user {user_id} — {len(distillation.facts)} new, "
                     f"{len(distillation.retire_ids)} retired"
                 )
+            embeddings.fill_missing_vectors(db_path, user_id)
         
         run_in_background(distill)
+    else:
+        run_in_background(lambda: embeddings.fill_missing_vectors(db_path, user_id))
     return reply
 
 def undo_last_turn(session, db_path):

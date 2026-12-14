@@ -8,7 +8,7 @@
 ```
 channels/        thin adapters, one per channel — cli.py, discord_ch.py
                  started with `python -m channels.<name>`
-core/            channel-agnostic — conversation, onboarding, memory_manager, db,
+core/            channel-agnostic — conversation, onboarding, memory_manager, embeddings, db,
                  account, providers, deadline, search, prompt, session, strings, text
 tools/           operator-side, unreachable from any chat — admin.py (account
                  lifecycle), backup.py, deploy.sh, remote.sh, setup.sh

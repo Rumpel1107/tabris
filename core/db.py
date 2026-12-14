@@ -1,9 +1,11 @@
-import config
+from array import array
 import contextlib
 import logging
 import os
 import secrets
 import sqlite3
+
+import config
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +76,16 @@ def init_db(db_path):
                 relation        TEXT NOT NULL,
                 message_id      INTEGER,
                 created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            -- ON DELETE CASCADE: the account erase of a tag before item 66 does not know this table
+            CREATE TABLE IF NOT EXISTS fact_vectors (
+                fact_id    INTEGER NOT NULL REFERENCES facts(id) ON DELETE CASCADE,
+                user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                model      TEXT NOT NULL,
+                vector     BLOB NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (fact_id, model)
             );
             
             CREATE TABLE IF NOT EXISTS user_channels (
@@ -163,6 +175,42 @@ def get_facts(db_path, user_id):
             (user_id,)
         ).fetchall()
         return [dict(row) for row in rows]
+
+def save_fact_vectors(db_path: str, user_id: int, model: str, pairs: list[tuple[int, list[float]]]) -> int:
+    """Store vectors for facts owned by one user, ignoring duplicates and other owners' facts."""
+    written = 0
+    with contextlib.closing(_connect(db_path)) as conn:
+        with conn:
+            for fact_id, vector in pairs:
+                cursor = conn.execute(
+                    "INSERT OR IGNORE INTO fact_vectors (fact_id, user_id, model, vector) "
+                    "SELECT id, user_id, ?, ? FROM facts WHERE id=? AND user_id=?",
+                    (model, array("f", vector).tobytes(), fact_id, user_id),
+                )
+                written += cursor.rowcount
+    return written
+
+def get_facts_without_vector(db_path: str, user_id: int, model: str, limit: int) -> list[dict]:
+    """Return the newest active facts without a vector for the selected model."""
+    with contextlib.closing(_connect(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT f.id, f.content FROM facts f WHERE f.user_id=? AND f.is_active=1 "
+            "AND NOT EXISTS (SELECT 1 FROM fact_vectors v WHERE v.fact_id=f.id "
+            "AND v.user_id=f.user_id AND v.model=?) ORDER BY f.created_at DESC, f.id DESC LIMIT ?",
+            (user_id, model, limit),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+def get_fact_vectors(db_path: str, user_id: int, model: str) -> dict[int, list[float]]:
+    """Return the selected model's vectors for this user's active facts."""
+    with contextlib.closing(_connect(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT v.fact_id, v.vector FROM fact_vectors v JOIN facts f "
+            "ON f.id=v.fact_id AND f.user_id=v.user_id "
+            "WHERE v.user_id=? AND v.model=? AND f.is_active=1",
+            (user_id, model),
+        ).fetchall()
+        return {row["fact_id"]: list(array("f", row["vector"])) for row in rows}
 
 def save_instruction(db_path: str, user_id: int, content: str) -> int:
     """Store a standing instruction under the next number of the facts' own counter, so one number names one item (item 35q, D13)."""
@@ -371,6 +419,7 @@ def delete_user_completely(db_path: str, user_id: int) -> None:
             conn.execute("DELETE FROM user_channels WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM messages WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM fact_links WHERE user_id=?", (user_id,))
+            conn.execute("DELETE FROM fact_vectors WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM facts WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM instructions WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM users WHERE id=?", (user_id,))
@@ -447,7 +496,7 @@ def get_user_channels(db_path: str, user_id: int) -> list[str]:
         return [row["channel"] for row in rows]
 
 def get_user_records(db_path: str, user_id: int) -> dict:
-    """Return everything stored about one user, retired facts and inactive messages included.
+    """Return everything stored about one user, retired facts and inactive messages included, the fact vectors left out (rebuildable from the facts).
 
     Unlike get_facts/get_messages, which answer what the assistant should see, this answers
     what the database actually holds. Channel keys are deliberately left out.

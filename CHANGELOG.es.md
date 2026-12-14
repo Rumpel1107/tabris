@@ -2,6 +2,11 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió en lo que ve o hace quien usa Tabris, en sus palabras, sin nada interno ni ids de defectos. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
+## [v0.2.10] — 2026-12-14
+
+### Cambiado
+- Tabris ahora trae a cada conversación solo lo que sabe de ti que tiene que ver con lo que dices.
+
 ## [v0.2.9] — 2026-12-13
 
 ### Corregido
