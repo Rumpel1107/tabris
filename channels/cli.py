@@ -2,6 +2,7 @@ import config
 import logging
 import os
 import uuid
+from datetime import datetime, timezone
 
 from core.strings import msg
 
@@ -10,9 +11,28 @@ from core.conversation import route_message, safe_handle_turn
 from core.db import find_user_by_key, get_messages, get_user, init_db
 from core.onboarding import advance_onboarding
 from core.prompt import history_entry, load_persona
+from core.schedule import claim_due, record_delivery, reminder_text
 from core.session import get_or_create_session
 from core.version import describe
 from core.zones import require_zone_tables
+
+logger = logging.getLogger(__name__)
+
+
+def deliver_due(db_path: str, sessions: dict, key: str, now: datetime | None = None) -> None:
+    """Print this terminal's due reminders and record each one."""
+    if now is None:
+        now = datetime.now(timezone.utc)
+    for task in claim_due(db_path, "cli", now, key=key):
+        text = reminder_text(task, now)
+        print(text)
+        try:
+            record_delivery(db_path, sessions, task, text, now)
+        except Exception as error:
+            logger.warning(
+                f"schedule: user {task['user_id']} — task {task['id']} sent, not recorded, "
+                f"{type(error).__name__}; claim kept"
+            )
 
 
 # --- Channel identity ---
@@ -63,6 +83,7 @@ def chat():
     session.last_analyzed_index = len(session.conversation_history)
 
     while True:
+        deliver_due(db_path, sessions, key)
         user_input = input(msg("user_prompt", session.language))
 
         if not user_input.strip():

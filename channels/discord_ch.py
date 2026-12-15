@@ -1,15 +1,24 @@
 import asyncio
 import base64
+from datetime import datetime, timezone
+
 import config
 import discord
 import logging
 
 from core.conversation import choose_role, safe_handle_turn, undo_last_turn
-from core.db import find_user_by_key, get_messages, init_db
+from core.db import find_user_by_key, get_messages, init_db, release_task
 from core.images import ImageRefused, log_refusal, prepare_image
 from core.zones import require_zone_tables
 from core.onboarding import advance_onboarding
 from core.prompt import history_entry, load_persona
+from core.schedule import (
+    MAX_SEND_ATTEMPTS,
+    claim_due,
+    count_refusal,
+    record_delivery,
+    reminder_text,
+)
 from core.session import get_or_create_session
 from core.strings import msg
 from core.text import split_message
@@ -25,6 +34,9 @@ intents.message_content = True
 client = discord.Client(intents=intents)
 
 _locks = {}
+DELIVERY_PASS_SECONDS = 30
+_sending: set[asyncio.Task] = set()
+_delivery = None
 
 
 async def _run_locked(key, func, *args, **kwargs):
@@ -38,6 +50,79 @@ async def _run_locked(key, func, *args, **kwargs):
 @client.event
 async def on_ready():
     print(f"{config.AGENT_NAME} connected as {client.user}")
+    start_delivery(db_path, sessions)
+
+
+async def _send_dm(key: str, text: str) -> None:
+    user = await client.fetch_user(int(key))
+    await user.send(text)
+
+
+async def _deliver(db_path: str, sessions: dict, task: dict, now: datetime) -> None:
+    text = reminder_text(task, now)
+    try:
+        await asyncio.wait_for(_send_dm(task["key"], text), DELIVERY_PASS_SECONDS)
+    except Exception as error:
+        try:
+            if isinstance(error, (discord.Forbidden, discord.NotFound)):
+                attempts = await asyncio.to_thread(count_refusal, db_path, task, now)
+                if attempts is None:
+                    release_status = "released"
+                elif attempts >= MAX_SEND_ATTEMPTS:
+                    release_status = f"dropped after {MAX_SEND_ATTEMPTS} refusals"
+                else:
+                    release_status = f"refusal {attempts} of {MAX_SEND_ATTEMPTS}, released"
+            else:
+                await asyncio.to_thread(release_task, db_path, task["id"])
+                release_status = "released"
+        except Exception:
+            release_status = "release failed, claim kept"
+        logger.warning(
+            f"schedule: user {task['user_id']} — task {task['id']} not sent, "
+            f"{type(error).__name__}; {release_status}"
+        )
+        return
+    try:
+        await _run_locked(task["key"], record_delivery, db_path, sessions, task, text, now)
+    except Exception as error:
+        logger.warning(
+            f"schedule: user {task['user_id']} — task {task['id']} sent, not recorded, "
+            f"{type(error).__name__}; claim kept"
+        )
+
+
+async def delivery_pass(
+    db_path: str, sessions: dict, now: datetime | None = None
+) -> list[asyncio.Task]:
+    """Claim due Discord reminders and start their sends without waiting for them."""
+    if now is None:
+        now = datetime.now(timezone.utc)
+    tasks = await asyncio.to_thread(claim_due, db_path, "discord", now)
+    sending: list[asyncio.Task] = []
+    for task in tasks:
+        delivery = asyncio.create_task(_deliver(db_path, sessions, task, now))
+        _sending.add(delivery)
+        delivery.add_done_callback(_sending.discard)
+        sending.append(delivery)
+    return sending
+
+
+async def delivery_loop(db_path: str, sessions: dict) -> None:
+    """Check for due reminders on Discord every delivery pass."""
+    while True:
+        try:
+            await delivery_pass(db_path, sessions)
+        except Exception:
+            logger.exception("delivery pass failed")
+        await asyncio.sleep(DELIVERY_PASS_SECONDS)
+
+
+def start_delivery(db_path: str, sessions: dict) -> asyncio.Task:
+    """Start the Discord reminder loop once and return its task."""
+    global _delivery
+    if _delivery is None:
+        _delivery = asyncio.create_task(delivery_loop(db_path, sessions))
+    return _delivery
 
 
 @client.event
@@ -81,7 +166,7 @@ async def on_message(message):
             )
     session = sessions[("discord", key)]
     if not await send_reply(message.channel, reply, session):
-        undo_last_turn(session, db_path)
+        await _run_locked(key, undo_last_turn, session, db_path)
 
 
 async def send_reply(channel, reply, session):

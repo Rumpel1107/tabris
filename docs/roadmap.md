@@ -8,56 +8,48 @@ Each item keeps its id in bold (`34b`, `35j`...) because it is already cited els
 
 ## Where the project stands
 
-Tabris stays in production, in daily use, and advances only in the waiting time of the portfolio's active projects (workspace `PLAN.md`, P8 and P16). The order runs in three stages (D21): answers that can be trusted first, then a way to prove the tools in service work, then what makes Tabris **functional**. Before an item is built, the solution other open-source assistants have is looked for and copied — the code where its licence allows, the idea otherwise (D18).
+Tabris stays in production, in daily use, and advances only in the waiting time of the portfolio's active projects (workspace `PLAN.md`, P8 and P16). Since D27 what makes Tabris **functional** leads, in the owner's order, and each of its Goals is followed by one item that makes answers trustworthy or proves the tools in service work — the stage column says which. Before an item is built, the solution other open-source assistants have is looked for and copied — the code where its licence allows, the idea otherwise (D18).
 
-**Functional** is stage 3 built whole; its exit test is live: Tabris writes to the owner at an agreed hour without being asked, and each of its functions holds two weeks of use without his going to another assistant for it. The owner decides then whether it goes on (D21).
+**Functional** is every row of stage 3 built; its exit test is live: Tabris writes to the owner at an agreed hour without being asked, and each of its functions holds two weeks of use without his going to another assistant for it. The owner decides then whether it goes on (D21).
 
-## Stage 1 — Answers that can be trusted
+## In order
 
-| # | Item | Status |
-|---|---|---|
-| 1 | **35g** — The rest of the Goal's live check after `v0.2.9`: a fact said appears once a distillation has run; fact 182, superseded by 183, retired by hand if the distillation leaves it | ⬜ |
-| 2 | **68** — Fix: what a test needs before its subject is made in one place per kind — `create_user(` is called by hand 133 times across 17 test files; one helper in `tests/conftest.py` (the method's commit `7b49c84`) | ⬜ |
-| 3 | **35k** — A precise claim the turn never received: a probe of how often a stable fact is misremembered, and one correction cycle instead of those living side by side (D8 in `docs/35j/plan.md`) | ⬜ |
-| 4 | **35l** — A fresh value can still be wrong: decide what makes a search result verified | ⬜ |
-| 5 | **35o** — When the user names a fact by number, act on the fact meant, not the line read as that number: confirm before retiring, or hand back the fact's content first | ⬜ |
-| 6 | **35p** — Decide from a month of journal, counted from the deploy carrying 35h, whether the `list_facts` path earns its place: few calls and it comes out, a usable fraction and item 35h's slice 4 raises it | ⬜ |
-
-## Stage 2 — The tools in service proved to work
-
-| # | Item | Status |
-|---|---|---|
-| 7 | **57** — A check run again on every tool in service — transcription, images, memory, search — that says when one stops working; takes in item 39b's transcription accuracy and the daily catalog check of every model (D20) | ⬜ |
-
-## Stage 3 — Functional
-
-| # | Item | Status |
-|---|---|---|
-| 8 | **38c** — A daily copy of the database kept off its host, since every copy lives on the host it protects (workspace P10); built by the method for every product, Tabris's share one line in its backup unit, deployed with its next tag | ⬜ |
-| 9 | **67** — The deploy takes the method's shape: built and tested on the homelab, the server installing only a signed bundle, no build or test tools in production (the method's `references/deploy.md`, commits `076958e`, `b1d5abf`); waits on a method session adapting its scripts to a Python service, and on the owner's decisions on the signing key and server access | ⬜ |
-| 10 | **34b** — Image input, slices 2-3: the user's image stays "in view" across the history window, and Tabris says once it leaves; closes DEF-7 | 🔶 slice 1 in service |
-| 11 | **35s** — Share the primary search between active users by what is left of the month's quota, past their share through the fallback search, nothing refused; needed before item 39's briefing and 35q's steps | ⬜ |
-| 12 | **39** — Scheduled messages, Tabris speaking first: a reminder shipped first, then a recurring briefing after 35s, stored apart from the facts (DEF-15); carries functional's exit test | ⬜ |
-| 13 | **55** — MCP client: Tabris calls tools of existing MCP servers, allowed per user and the owner's alone at first, the first server read-only, asking before anything that writes; the road for every integration and for the portfolio's products (D18) | ⬜ |
-| 14 | **47a** — File tools: read and write inside a working directory, through an MCP server where one fits; prerequisite for 47b | ⬜ |
-| 15 | **35q** — Standing instructions as their own kind of memory, apart from the facts, changed only on the user's agreement, carried out by code as far as it allows; trail in `docs/35q/` | 🔶 slice 1 in service (`v0.2.1`); first stretch decided (`docs/35q/plan.md` D31–D38) |
-| 16 | **35r** — `remember_fact` and `update_profile` held back by code, not their description, reusing 35q's slice 3 fence (D15) | ⬜ |
+| # | Stage | Item | Status |
+|---|---|---|---|
+| 1 | 3 | **39** — Scheduled tasks, Tabris writing first: reminders once or recurring, stored apart from the facts (DEF-15), each with its destination; carries functional's exit test. Tasks that run a turn are row 7. Its page: `docs/goals/scheduled-reminders.md` | 🔶 Goal open, questions answered, cap 0.50 USD (2026-12-15); state on its page |
+| 2 | 1 | **35g** — The rest of the Goal's live check after `v0.2.9`: a distillation ran on 2026-12-14 and left fact 182 active beside 183 (owner's query, 2026-12-15); the owner retires it from Discord, after its list, and checks the new fact in it | ⬜ |
+| 3 | 3 | **55** — MCP client: Tabris calls tools of existing MCP servers, allowed per user and the owner's alone at first, the first server read-only, asking before anything that writes; the road for every integration and for the portfolio's products (D18) | ⬜ |
+| 4 | 1 | **68** — Fix: what a test needs before its subject is made in one place per kind — `create_user(` is called by hand 133 times across 17 test files; one helper in `tests/conftest.py` (the method's commit `7b49c84`) | ⬜ |
+| 5 | 3 | **35s** — Share the primary search between active users by what is left of the month's quota, past their share through the fallback search, nothing refused; needed before row 7 and 35q's steps | ⬜ |
+| 6 | 1 | **35k** — A precise claim the turn never received: a probe of how often a stable fact is misremembered, and one correction cycle instead of those living side by side (D8 in `docs/35j/plan.md`) | ⬜ |
+| 7 | 3 | **39** (continued) — Scheduled tasks that run a Tabris turn at their hour — a daily report, the best prices of a product — on row 1's table; needs 35s, since each run spends the shared search quota. Running cost to state in its estimate: about 0.002–0.005 USD a run (owner, 2026-12-15) | ⬜ |
+| 8 | 3 | **47a** — File tools: read and write inside a working directory, through an MCP server where one fits; prerequisite for 47b | ⬜ |
+| 9 | 1 | **35l** — A fresh value can still be wrong: decide what makes a search result verified | ⬜ |
+| 10 | 3 | **67** — The deploy takes the method's shape: built and tested on the homelab, the server installing only a signed bundle, no build or test tools in production (the method's `references/deploy.md`, commits `076958e`, `b1d5abf`); waits on a method session adapting its scripts to a Python service, and on the owner's decisions on the signing key and server access — passed over while it waits | ⬜ |
+| 11 | 1 | **35o** — When the user names a fact by number, act on the fact meant, not the line read as that number: confirm before retiring, or hand back the fact's content first | ⬜ |
+| 12 | 3 | **35q** — Standing instructions as their own kind of memory, apart from the facts, changed only on the user's agreement, carried out by code as far as it allows; trail in `docs/35q/` | 🔶 slice 1 in service (`v0.2.1`); first stretch decided (`docs/35q/plan.md` D31–D38) |
+| 13 | 1 | **35p** — Decide from a month of journal, counted from the deploy carrying 35h, whether the `list_facts` path earns its place: few calls and it comes out, a usable fraction and item 35h's slice 4 raises it | ⬜ |
+| 14 | 3 | **34b** — Image input, slices 2-3: the user's image stays "in view" across the history window, and Tabris says once it leaves; closes DEF-7 | 🔶 slice 1 in service |
+| 15 | 2 | **57** — A check run again on every tool in service — transcription, images, memory, search — that says when one stops working; takes in item 39b's transcription accuracy and the daily catalog check of every model (D20) | ⬜ |
+| 16 | 3 | **38c** — A daily copy of the database kept off its host, since every copy lives on the host it protects (workspace P10); built by the method for every product, Tabris's share one line in its backup unit, deployed with its next tag | ⬜ |
+| 17 | 3 | **35r** — `remember_fact` and `update_profile` held back by code, not their description, reusing 35q's slice 3 fence (D15) | ⬜ |
 
 ## After functional
 
 | # | Item | Status |
 |---|---|---|
-| 17 | **34d** — Telegram as a second channel, for people whom Discord's sign-up stops; weighed again then, the destination channel being the portfolio's products (`docs/framing.md`) | ⬜ |
-| 18 | **46** — Google Workspace (Calendar, Gmail, Drive) through MCP servers; OAuth by hand only where no server exists | ⬜ |
-| 19 | **56** — Manage changes in the owner's repositories through the `/method` flow, deploying only to a test environment of its own; creating or deleting a repository and deploying to production stay the owner's; needs 55 and 47a | ⬜ |
-| 20 | **47** — Notion through an MCP server | ⬜ |
-| 21 | **34l** — Documents attached to a message: plain text first, then PDF, then office formats; reuses 34b's attachment handling | ⬜ |
-| 22 | **35e** — A self-description that stays true as the code changes, derived from the tool definitions sent on every call (`docs/35q/plan.md` D37) | ⬜ |
-| 23 | **38** — Basic ops: aggregated alerts with no message content to an admin user set in configuration, and narrower `except Exception` blocks | 🔶 |
-| 24 | **37a** — Recovery notice after an outage: tell each channel what was missed while the service was down | ⬜ |
-| 25 | **39a** — Deliver a suspended person their export as a direct-message attachment; needs item 39 | ⬜ |
-| 26 | **54** — Tell active users when a release adds a capability, the only notice of one (`docs/35q/spec.md` question 30); needs item 39 | ⬜ |
-| 27 | **38a** — Service control: a tool to start or stop a named service, closed allowlist only | ⬜ |
+| 18 | **34d** — Telegram as a second channel, for people whom Discord's sign-up stops; weighed again then, the destination channel being the portfolio's products (`docs/framing.md`) | ⬜ |
+| 19 | **46** — Google Workspace (Calendar, Gmail, Drive) through MCP servers; OAuth by hand only where no server exists | ⬜ |
+| 20 | **56** — Manage changes in the owner's repositories through the `/method` flow, deploying only to a test environment of its own; creating or deleting a repository and deploying to production stay the owner's; needs 55 and 47a | ⬜ |
+| 21 | **47** — Notion through an MCP server | ⬜ |
+| 22 | **34l** — Documents attached to a message: plain text first, then PDF, then office formats; reuses 34b's attachment handling | ⬜ |
+| 23 | **35e** — A self-description that stays true as the code changes, derived from the tool definitions sent on every call (`docs/35q/plan.md` D37) | ⬜ |
+| 24 | **38** — Basic ops: aggregated alerts with no message content to an admin user set in configuration, and narrower `except Exception` blocks | 🔶 |
+| 25 | **37a** — Recovery notice after an outage: tell each channel what was missed while the service was down | ⬜ |
+| 26 | **39a** — Deliver a suspended person their export as a direct-message attachment; needs item 39 | ⬜ |
+| 27 | **54** — Tell active users when a release adds a capability, the only notice of one (`docs/35q/spec.md` question 30); needs item 39 | ⬜ |
+| 28 | **38a** — Service control: a tool to start or stop a named service, closed allowlist only | ⬜ |
+| 29 | **70** — Answer the visitors of the maintainer's portfolio site (workspace P22) as a public-visitor user: questions about what is already public of his projects, by retrieval over those texts only, and messages for him passed on; starts once Tabris is functional (D21), a visitor role reads only public material, may leave a message, never writes memory or uses other tools and every visitor's text is untrusted, and the channel has a spending cap of its own inside workspace P14; needs a web channel and retrieval over documents. Risks: prompt injection, open-ended cost, invented claims before recruiters (owner, 2026-12-15) | ⬜ |
 
 ## Later (backlog, not ordered)
 

@@ -1,6 +1,4 @@
 import config
-import inspect
-import json
 import logging
 import re
 import sqlite3
@@ -19,8 +17,11 @@ from core.onboarding import resolve_location
 from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, insert_facts_block, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
 from core.recall import SEARCH_CONVERSATION_TOOL, search_conversation
 from core.search import FailedFetch, TextBudget, web_fetch, web_search
+from core.schedule import NOT_SCHEDULED, SCHEDULE_TASK_TOOL, end_with_confirmations, reschedule_for_zone, schedule_reminder
+from core.session import Session
 from core.strings import MESSAGES, msg
 from core.text import drop_unverifiable_links, find_urls, hosts_of, untraceable_urls
+from core.tool_args import _checked_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +288,7 @@ def _run_update_profile(db_path, user_id, name=None, city=None, language=None):
     if timezone is not None:
         # stated back so the model repeats it: a wrong zone is only catchable if the user sees it
         changes.append(f"timezone: {before['timezone']} -> {timezone}")
+        reschedule_for_zone(db_path, user_id, timezone)
     if not changes:
         return "Nothing to update: no field was given."
     return "Profile updated — " + "; ".join(changes)
@@ -301,7 +303,7 @@ def _run_forget_fact(db_path, user_id, fact_id, turn_facts, history, language):
     return f"Forgotten fact [{fact_id}]: {forgotten}"
 
 # Tools whose result holds text this project did not write: a page's owner's, or one a user once pasted.
-TURN_TOOLS = [WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL, SEARCH_CONVERSATION_TOOL]
+TURN_TOOLS = [WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL, SEARCH_CONVERSATION_TOOL, SCHEDULE_TASK_TOOL]
 
 UNTRUSTED_TOOLS = frozenset({"web_search", "web_fetch", "search_conversation"})
 
@@ -311,56 +313,6 @@ CALL_REFUSED_PATTERN = re.compile(re.escape(CALL_REFUSED).replace(r"\{reason\}",
 def remove_call_refusals(text: str) -> tuple[str, int]:
     """Remove refused-call sentences and return the text and count."""
     return CALL_REFUSED_PATTERN.subn("", text)
-
-JSON_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
-
-def _is_of_type(value, declared_type):
-    expected = JSON_TYPES.get(declared_type, declared_type if isinstance(declared_type, type) else None)
-    if expected is None:
-        return True
-    # in Python a boolean is an integer; in a tool's declaration it is not
-    return isinstance(value, expected) and (expected is bool or not isinstance(value, bool))
-
-def _checked_arguments(tool_call, executor, tools):
-    """The arguments a call may run with, or the reason it cannot run: a model writes them, so code checks them."""
-    args = tool_call.function.arguments
-    if not isinstance(args, dict):
-        try:
-            args = json.loads(args or "{}")
-        except (json.JSONDecodeError, TypeError):
-            args = None
-    if not isinstance(args, dict):
-        return None, "its arguments were not a JSON object"
-    name = tool_call.function.name
-    declared = {
-        key: spec.get("type")
-        for tool in tools if tool["function"]["name"] == name
-        for key, spec in tool["function"].get("parameters", {}).get("properties", {}).items()
-    }
-    signature = inspect.signature(executor)
-    parameters = signature.parameters.values()
-    default_types = {
-        parameter.name: type(parameter.default)
-        for parameter in parameters
-        if parameter.default is not inspect.Parameter.empty and parameter.default is not None
-    }
-    named = {p.name for p in parameters if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)}
-    # what the tool declares reaches only an executor that can take it, by name or through its **kwargs
-    takes_any = any(p.kind is p.VAR_KEYWORD for p in parameters)
-    kept = {key: value for key, value in args.items() if key in named or (takes_any and key in declared)}
-    if len(kept) < len(args):
-        # the count, never the names: what a model writes is not this project's text
-        logger.info(f"tools: {name} was sent {len(args) - len(kept)} argument(s) it does not take, dropped")
-    try:
-        signature.bind(**kept)
-    except TypeError:
-        return None, "a required argument is missing"
-    if not all(
-        _is_of_type(value, declared.get(key) or default_types.get(key))
-        for key, value in kept.items()
-    ):
-        return None, "an argument is not of the type the tool declares"
-    return kept, None
 
 def _execute_tool_call(tool_call, executors, tools):
     """Run one tool call, or tell the model why it could not run. Returns the tool message and whether it ran."""
@@ -417,6 +369,7 @@ APPLIED_ACTIONS = {
     "forget_fact": "action_forget_fact",
     "update_profile": "action_update_profile",
     "request_link_code": "action_request_link_code",
+    "schedule_task": "action_schedule_task",
 }
 
 
@@ -556,7 +509,7 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
                 continue
             tools_ran.append(tool_call.function.name)
             ran_now.append(tool_call.function.name)
-            if tool_call.function.name in APPLIED_ACTIONS:
+            if tool_call.function.name in APPLIED_ACTIONS and not message["content"].startswith(NOT_SCHEDULED):
                 applied.append(tool_call.function.name)
         # The only trace a tool ran: tool messages stay inside the turn and are never persisted.
         if ran_now:
@@ -629,9 +582,15 @@ def _place_facts_block(reply, tools_ran, db_path, user_id, language, turn_facts=
     return substitute_facts_block(reply, block) if marked else insert_facts_block(reply, block)
 
 
+def _user_timezone(db_path: str, user_id: int) -> str:
+    """Return the user's current zone, or UTC when the account is gone."""
+    user = get_user(db_path, user_id)
+    return user["timezone"] if user else "UTC"
+
+
 def handle_turn(session, user_input, role, db_path, persona=None, images=()):
     user_row = get_user(db_path, session.user_id)
-    user_timezone = user_row["timezone"] if user_row else "UTC"
+    user_timezone = _user_timezone(db_path, session.user_id)
     facts = ()
     if persona is not None:
         # The stored profile is the record; the session only caches it, so it refreshes here.
@@ -670,6 +629,7 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
     # item 35j: only the user's own words reach the classifier, and anything short of `stable` searches
     verdict = freshness.classify(user_input)
     logger.info(f"freshness: {verdict}")
+    confirmations: dict[int, str] = {}
     try:
         result = run_with_tools(
             role,
@@ -684,6 +644,7 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
                 "request_link_code": lambda: _run_request_link_code(db_path, session.user_id),
                 "update_profile": lambda **fields: _run_update_profile(db_path, session.user_id, **fields),
                 "search_conversation": lambda query="", from_date="", to_date="": search_conversation(db_path, session.user_id, user_timezone, query, from_date, to_date),
+                "schedule_task": lambda text, when, days=None, until=None, times=None: schedule_reminder(db_path, session, _user_timezone(db_path, session.user_id), confirmations, text, when, days, until, times),
             },
             seen_urls=seen_urls,
             force_search=verdict != "stable",
@@ -705,10 +666,11 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
             reply, result.tools_ran, db_path, session.user_id, session.language, facts,
             written_by_code=result.withheld or replaced,
         )
-        if not reply.strip():
+        if not reply.strip() and not confirmations:
             error = providers.EmptyReply("reply contained no text once cleaned")
             error.applied = result.applied
             raise error
+        reply = end_with_confirmations(reply, confirmations)
     except Exception:
         session.conversation_history.pop()
         session.images = {}
@@ -751,14 +713,18 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
         run_in_background(lambda: embeddings.fill_missing_vectors(db_path, user_id))
     return reply
 
-def undo_last_turn(session, db_path):
+def undo_last_turn(session: Session, db_path: str) -> None:
     """Retire the last turn from the database and the session, leaving no trace of a reply the user never read."""
     if not session.last_turn_message_ids:
         return
+    message_ids = set(session.last_turn_message_ids)
     for message_id in session.last_turn_message_ids:
         deactivate_message(db_path, session.user_id, message_id)
+    session.conversation_history[:] = [
+        message for message in session.conversation_history
+        if message.get("id") not in message_ids
+    ]
     session.last_turn_message_ids = []
-    del session.conversation_history[-2:]
     session.last_analyzed_index = min(session.last_analyzed_index, len(session.conversation_history))
 
 

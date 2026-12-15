@@ -40,6 +40,16 @@ MESSAGES = {
         "action_forget_fact":      "retiré el dato que pediste olvidar",
         "action_update_profile":   "actualicé tu perfil",
         "action_request_link_code": "generé tu código de enlace",
+        "task_once_confirmation":  "⏰ Te recordaré «{text}» el {date} a las {time}. Tienes {count} de {limit} tareas activas.",
+        "task_reminder":          "⏰ Recordatorio: {text}",
+        "task_late":              "⏰ Recordatorio (era para el {weekday} a las {time}; estuve fuera de servicio): {text}",
+        "task_recurring_confirmation": "⏰ Te recordaré «{text}» {recurrence} a las {time}, {span}. Tienes {count} de {limit} tareas activas.",
+        "task_every_day":          "todos los días",
+        "task_on_days":            "los {days}",
+        "task_from_to":            "del {first} al {last}",
+        "task_starting":           "desde el {first}",
+        "task_and":                "y",
+        "action_schedule_task":    "programé una tarea",
         "account_deactivated":     "Hola. Tu cuenta se encuentra suspendida y por eso no puedo seguir respondiendo tus mensajes. Tu información se borrará de forma definitiva el {deadline}. Si cambiaste de opinión, escribe al administrador de {agent} antes de esa fecha para restaurar tu acceso.",
     },
     "en": {
@@ -83,6 +93,16 @@ MESSAGES = {
         "action_forget_fact":      "I retired the fact you asked me to forget",
         "action_update_profile":   "I updated your profile",
         "action_request_link_code": "I issued your link code",
+        "task_once_confirmation":  "⏰ I'll remind you of \"{text}\" on {date} at {time}. You have {count} of {limit} active tasks.",
+        "task_reminder":          "⏰ Reminder: {text}",
+        "task_late":              "⏰ Reminder (due {weekday} at {time}; I was offline): {text}",
+        "task_recurring_confirmation": "⏰ I'll remind you of \"{text}\" {recurrence} at {time}, {span}. You have {count} of {limit} active tasks.",
+        "task_every_day":          "every day",
+        "task_on_days":            "on {days}",
+        "task_from_to":            "from {first} to {last}",
+        "task_starting":           "starting {first}",
+        "task_and":                "and",
+        "action_schedule_task":    "scheduled a task",
         "account_deactivated":     "Hello. Your account is suspended, so I can't keep answering your messages. Your information will be permanently erased on {deadline}. If you changed your mind, write to the administrator of {agent} before that date to restore your access.",
     },
 }
@@ -91,6 +111,10 @@ MESSAGES = {
 WEEKDAYS = {
     "es": ["lunes","martes","miércoles","jueves","viernes","sábado","domingo"],
     "en": ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"],
+}
+WEEKDAYS_PLURAL = {
+    "es": ["lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos"],
+    "en": ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"],
 }
 MONTHS = {
     "es": ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"],

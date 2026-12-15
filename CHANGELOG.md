@@ -8,6 +8,14 @@ still cite ids.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in
 `docs/framing.md` and in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
+## [Unreleased]
+
+### Added
+- You can ask Tabris to remind you of something at a date and time.
+- On Discord, Tabris writes the reminder to you at its time, or as soon as it is back if it was offline.
+- On the command line, a reminder that came due is shown before your next message.
+- Reminders can repeat every day or on chosen weekdays, until a date or for a number of times.
+
 ## [v0.2.10] — 2026-12-14
 
 ### Changed

@@ -2,6 +2,14 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió en lo que ve o hace quien usa Tabris, en sus palabras, sin nada interno ni ids de defectos. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
+## [Unreleased]
+
+### Agregado
+- Puedes pedirle a Tabris que te recuerde algo en una fecha y hora.
+- En Discord, Tabris te escribe el recordatorio a su hora, o apenas vuelva si estaba fuera de servicio.
+- En la línea de comandos, un recordatorio que ya llegó a su hora se muestra antes de tu siguiente mensaje.
+- Los recordatorios pueden repetirse todos los días o en los días de la semana que elijas, hasta una fecha o un número de veces.
+
 ## [v0.2.10] — 2026-12-14
 
 ### Cambiado

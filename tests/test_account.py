@@ -46,7 +46,7 @@ def test_export_leaves_the_vectors_out():
 
         with open(path) as export_file:
             text = export_file.read()
-        assert set(json.loads(text)) == {"user", "channels", "facts", "instructions", "messages", "fact_links"}
+        assert set(json.loads(text)) == {"user", "channels", "facts", "instructions", "messages", "fact_links", "scheduled_tasks"}
         assert "vector" not in text
 
 
@@ -62,6 +62,7 @@ def test_export_writes_every_record_without_channel_keys():
         undone_id = save_message(db_path, user_id, "assistant", "a reply never read")
         deactivate_message(db_path, user_id, undone_id)
         save_message(db_path, user_id, "user", "hola")
+        core_db.add_scheduled_task(db_path, user_id, "call the bank", "discord", "key-123", "2030-01-02", "09:00", "2030-01-02 14:00:00", max_active=50)
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             path = export_user(db_path, user_id)
@@ -69,6 +70,8 @@ def test_export_writes_every_record_without_channel_keys():
         with open(path) as export_file:
             exported = json.load(export_file)
 
+        assert [t["channel"] for t in exported["scheduled_tasks"]] == ["discord"]
+        assert "key" not in exported["scheduled_tasks"][0]
         assert exported["user"]["name"] == "Ana"
         assert {fact["content"] for fact in exported["facts"]} == {"likes tea", "lives in Panama"}
         assert {message["content"] for message in exported["messages"]} == {"a reply never read", "hola"}

@@ -209,8 +209,12 @@ def _rows_of_user(db_path, user_id):
             table: conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {column}=?", (user_id,)).fetchone()[0]
             for table, column in (("users", "id"), ("facts", "user_id"), ("instructions", "user_id"),
                                   ("messages", "user_id"), ("user_channels", "user_id"), ("link_codes", "user_id"),
-                                  ("fact_links", "user_id"), ("fact_vectors", "user_id"))
+                                  ("fact_links", "user_id"), ("fact_vectors", "user_id"), ("scheduled_tasks", "user_id"))
         }
+
+
+def _task(db_path, user_id):
+    core_db.add_scheduled_task(db_path, user_id, "call the bank", "discord", "key-1", "2030-01-02", "09:00", "2030-01-02 14:00:00", max_active=50)
 
 
 def _fact_with_vector(db_path, user_id, content):
@@ -232,6 +236,8 @@ def test_delete_user_completely_leaves_no_row_in_any_table(tmp_path):
     core_db.save_fact_vectors(db_path, user_id, "m1", [(new_id, [0.5])])
     assert _rows_of_user(db_path, user_id)["fact_links"] == 1
     assert _rows_of_user(db_path, user_id)["fact_vectors"] == 1
+    _task(db_path, user_id)
+    assert _rows_of_user(db_path, user_id)["scheduled_tasks"] == 1
 
     delete_user_completely(db_path, user_id)
 
@@ -246,10 +252,12 @@ def test_delete_user_completely_touches_nobody_else(tmp_path):
     _fact_with_vector(db_path, leaving, "likes tea")
     _fact_with_vector(db_path, staying, "likes coffee")
     save_message(db_path, staying, "user", "hola")
+    _task(db_path, leaving)
+    _task(db_path, staying)
 
     delete_user_completely(db_path, leaving)
 
-    assert _rows_of_user(db_path, staying) == {"users": 1, "facts": 1, "instructions": 0, "messages": 1, "user_channels": 1, "link_codes": 0, "fact_links": 0, "fact_vectors": 1}
+    assert _rows_of_user(db_path, staying) == {"users": 1, "facts": 1, "instructions": 0, "messages": 1, "user_channels": 1, "link_codes": 0, "fact_links": 0, "fact_vectors": 1, "scheduled_tasks": 1}
 
 
 class _ConnectionFailingOnTheUserRow:
@@ -281,12 +289,13 @@ def test_delete_user_completely_is_all_or_nothing(tmp_path):
     init_db(db_path)
     user_id = create_user_with_channel(db_path, "Ana", "discord", "key-1")
     _fact_with_vector(db_path, user_id, "likes tea")
+    _task(db_path, user_id)
 
     with patch("core.db._connect", lambda path: _ConnectionFailingOnTheUserRow(_connect(path))):
         with pytest.raises(sqlite3.OperationalError):
             delete_user_completely(db_path, user_id)
 
-    assert _rows_of_user(db_path, user_id) == {"users": 1, "facts": 1, "instructions": 0, "messages": 0, "user_channels": 1, "link_codes": 0, "fact_links": 0, "fact_vectors": 1}
+    assert _rows_of_user(db_path, user_id) == {"users": 1, "facts": 1, "instructions": 0, "messages": 0, "user_channels": 1, "link_codes": 0, "fact_links": 0, "fact_vectors": 1, "scheduled_tasks": 1}
 
 
 def test_an_account_erased_by_the_code_of_an_earlier_tag_takes_its_instructions_with_it(tmp_path):
@@ -321,6 +330,23 @@ def test_an_account_erased_by_the_code_of_an_earlier_tag_takes_its_vectors_with_
 
     assert set(_rows_of_user(db_path, erased).values()) == {0}
     assert _rows_of_user(db_path, staying)["fact_vectors"] == 1
+
+
+def test_an_account_erased_by_the_code_of_an_earlier_tag_takes_its_tasks_with_it(tmp_path):
+    db_path = str(tmp_path / "test.db")
+    init_db(db_path)
+    erased = create_user_with_channel(db_path, "Ana", "discord", "key-1")
+    staying = create_user_with_channel(db_path, "Lena", "cli", "key-2")
+    _task(db_path, erased)
+    _task(db_path, staying)
+
+    with contextlib.closing(_connect(db_path)) as conn:
+        with conn:
+            conn.execute("DELETE FROM user_channels WHERE user_id=?", (erased,))
+            conn.execute("DELETE FROM users WHERE id=?", (erased,))
+
+    assert set(_rows_of_user(db_path, erased).values()) == {0}
+    assert _rows_of_user(db_path, staying)["scheduled_tasks"] == 1
 
 
 def test_redeem_rejects_deactivated_account_even_with_a_valid_code(tmp_path):
