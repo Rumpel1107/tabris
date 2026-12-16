@@ -8,7 +8,7 @@ still cite ids.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in
 `docs/framing.md` and in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
-## [Unreleased]
+## [v0.3.0] — 2026-12-16
 
 ### Added
 - You can ask Tabris to remind you of something at a date and time.

@@ -2,7 +2,7 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió en lo que ve o hace quien usa Tabris, en sus palabras, sin nada interno ni ids de defectos. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
-## [Unreleased]
+## [v0.3.0] — 2026-12-16
 
 ### Agregado
 - Puedes pedirle a Tabris que te recuerde algo en una fecha y hora.
