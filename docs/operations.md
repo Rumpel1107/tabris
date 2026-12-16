@@ -38,3 +38,11 @@ Its instruction lives in `distillation_prompt` in `core/memory_manager.py`, and 
 ## Probing fact selection
 
 `tools/probe_fact_recall.py COPY USER_ID CASES [--report PATH] [--models ID ...] [--timeout SECONDS] [--run]` reads a database copy by path, outside the repository, read-only, and cases from an outside JSON list of objects with `message`, optional `previous`, and `expected` fact ids. It prints word-based recall at 10, 20 and 30 and the facts block size; a report with missed fact text is created owner-only outside the repository. `--run` measures each embedding model, alone and fused with words, and each call's wait; real text reaches a model only after a check with invented text shows OpenRouter honours `config.OPENROUTER_PREFERENCES` for it. The future `embed` role changes only after this probe has run. Change the `FACTS_TURN_*` bounds only after this probe has run.
+
+## Changing the reminder tool's description
+
+`SCHEDULE_TASK_TOOL` lives in `core/schedule.py`, and `tools/probe_schedule.py` sends it with the persona, the system prompt and `TURN_TOOLS` as a turn does, to `general`'s first two models, 3 runs a case. `--tool-file PATH` sends a candidate instead: a JSON object of the same shape. A run passes only with one `schedule_task` call whose arguments, `text` aside, equal the case's; the wording passes when every run of every case passes on both models. A change to the description or to the `general` roster runs it; every new miss becomes a case of its lot.
+
+```
+~/.venvs/tabris/bin/python -m tools.probe_schedule [--tool-file PATH] [--pause SECONDS]
+```

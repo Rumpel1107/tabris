@@ -645,7 +645,10 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
                 "request_link_code": lambda: _run_request_link_code(db_path, session.user_id),
                 "update_profile": lambda **fields: _run_update_profile(db_path, session.user_id, **fields),
                 "search_conversation": lambda query="", from_date="", to_date="": search_conversation(db_path, session.user_id, user_timezone, query, from_date, to_date),
-                "schedule_task": lambda text, when, days=None, until=None, times=None: schedule_reminder(db_path, session, _user_timezone(db_path, session.user_id), confirmations, text, when, days, until, times),
+                "schedule_task": lambda text, when, days=None, until=None, times=None, every_minutes=None, window_end=None, for_days=None: schedule_reminder(
+                    db_path, session, _user_timezone(db_path, session.user_id), confirmations, text, when, days, until, times,
+                    every_minutes=every_minutes, window_end=window_end, for_days=for_days,
+                ),
                 "list_tasks": lambda: list_tasks(db_path, session.user_id, _user_timezone(db_path, session.user_id)),
                 "cancel_task": lambda task_id: cancel_task(db_path, session.user_id, task_id),
             },

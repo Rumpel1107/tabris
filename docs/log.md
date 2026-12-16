@@ -12,6 +12,8 @@
 
 | Date | Entry |
 |---|---|
+| 2026-12-16 | Aligned with the method |
+| 2026-12-16 | v0.3.0 in service; item 39's first Goal closed: scheduled reminders |
 | 2026-12-14 | v0.2.10 in service; item 66's Goal closed: facts by relevance |
 | 2026-12-14 | Aligned with the method |
 | 2026-12-13 to 2026-12-14 | v0.2.9 in service; search by meaning over facts is due |
@@ -86,6 +88,14 @@
 | 2026-06-24 to 2026-06-26 | The router stops matching keywords, and the database gets a foundation |
 | 2026-06 | Zero local-model dependency (the pivot away from Ollama) |
 | Before 2026-06-24 | Memory becomes a real database |
+
+## 2026-12-16 — Aligned with the method
+
+Up to 5ab064d, 2 rule commits read. The red check in the light lane: `CONTRIBUTING.md` already names that lane, nothing to change. Pages-only deploy: for a static site, not Tabris.
+
+## 2026-12-16 — v0.3.0 in service; item 39's first Goal closed: scheduled reminders
+
+Reminders once or on chosen weekdays, sent on Discord within 30 s and on the command line before its prompt, listed and cancelled in chat (D28, TASK-1 to TASK-19). Live on Discord: a reminder 2 minutes ahead arrived on time; list and cancel worked. Every 45 minutes made 16 tasks, an hour nobody asked for and an invented end date: item 71. Reviews: outside 7 findings, 5 fixed; security 6, none blocking. Real against estimated: 10 slices against 7, 12 rounds against 8, 0.55 USD against 0.50 (cap raised to 0.60), 3 sessions against 2.
 
 ## 2026-12-14 — v0.2.10 in service; item 66's Goal closed: facts by relevance
 

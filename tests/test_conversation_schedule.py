@@ -17,7 +17,7 @@ from core.schedule import SCHEDULE_TASK_TOOL
 from core.strings import msg
 from core.onboarding import ResolvedLocation
 from core.prompt import fence_tool_output
-from tests.test_schedule import ALL, NOW, OTHER_TEXTS, PILL, rows_of, setup_user
+from tests.test_schedule import ALL, NOW, OTHER_TEXTS, PILL, WEEK, rows_of, setup_user
 
 TEXTS = {"es": "llamar al banco", "en": "call the bank"}
 CONFIRMATIONS = {
@@ -115,6 +115,32 @@ def test_a_turn_that_schedules_a_repeating_reminder_ends_with_its_confirmation(m
     properties = offered["function"]["parameters"]["properties"]
     assert (properties["days"]["type"], properties["days"]["items"]["enum"], properties["until"]["type"], properties["times"]["type"]) == ("array", ALL, "string", "integer")
     assert offered["function"]["parameters"]["required"] == ["text", "when"]
+    assert [properties[name]["type"] for name in ("every_minutes", "window_end", "for_days")] == ["integer", "string", "integer"]
+    assert list(properties) == ["text", "when", "days", "every_minutes", "window_end", "for_days", "until", "times"]
+
+
+WATER = {"es": "Tomar agua", "en": "drink water"}
+INTERVALS = {
+    "es": "⏰ Te recordaré «Tomar agua» de lunes a viernes, cada 45 minutos de 09:00 a 19:30, del miércoles 2 al martes 15 de enero. Tienes 1 de 50 tareas activas.",
+    "en": "⏰ I'll remind you of \"drink water\" Monday to Friday, every 45 minutes from 09:00 to 19:30, from Wednesday, January 2 to Tuesday, January 15. You have 1 of 50 active tasks.",
+}
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@patch("core.conversation.web_search")
+@patch("core.conversation.providers.chat")
+def test_a_turn_that_schedules_an_interval_reminder_ends_with_its_confirmation_once(mock_chat, mock_search, tmp_path, language):
+    extra = {"text": WATER[language], "days": WEEK, "every_minutes": 45, "window_end": "20:00", "for_days": 14}
+    db, session, mock_chat.side_effect = start(tmp_path, language, "2030-01-02 09:00", [providers.ChatResponse(content="Listo.", tool_calls=None)] * 4, extra=extra)
+
+    with patch("core.freshness.classify", return_value="stable"):
+        reply = handle_turn(session, WATER[language], "general", db)
+
+    (row,) = rows_of(db)
+    assert reply.count(INTERVALS[language]) == 1 and reply.endswith(INTERVALS[language])
+    results = [m["content"] for m in mock_chat.call_args_list[-1].args[1] if m.get("role") == "tool"]
+    assert results[1].startswith("Already scheduled as task [")
+    assert (row["every_minutes"], row["window_start"], row["window_end"]) == (45, "09:00", "19:30")
 
 
 RENT = {"es": "pagar el arriendo", "en": "pay the rent"}

@@ -91,6 +91,7 @@ the "how":
   - the freshness classifier — § Changing the freshness classifier;
   - memory distillation — § Changing memory distillation;
   - the conversation search's description — § Changing the conversation search's description;
+  - the reminder tool's description — § Changing the reminder tool's description;
   - the location prompt — § Changing the location prompt.
 - **A schema change** is an `ADD COLUMN`, a new table or a new index, added as an idempotent step inside `init_db`: `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists, so a new column is an `ALTER TABLE` guarded by a check of `PRAGMA table_info`, safe to run on every start. Add the column to the `CREATE TABLE` as well, so a fresh database and a migrated one end up identical. *Why additive-only: `deploy.sh` returns the code and cannot return the database — after a destructive migration its automatic rollback puts old code on a new schema and reports success. The daily backup is the only way back.*
 - **Database access:** every `core/db.py` function goes through the `_connect` helper, which sets `PRAGMA foreign_keys = ON` and `row_factory`.

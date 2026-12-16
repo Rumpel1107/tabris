@@ -23,6 +23,8 @@ WHEN_PATTERN = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
 ZONES = ["UTC", "America/Lima", "Europe/Berlin", "Asia/Kolkata", "Australia/Lord_Howe"]
 PILL = {"es": "tomar la pastilla", "en": "take the pill"}
 ALL = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+WEEK = ALL[:5]
+INTERVAL = {"days": ALL, "every_minutes": 45, "window_end": "20:00"}
 MINUTES = st.datetimes(min_value=datetime(2001, 1, 1), max_value=datetime(2099, 12, 31)).map(lambda d: d.replace(second=0, microsecond=0))
 NOT_SCHEDULED = "Nothing was scheduled: "
 
@@ -136,11 +138,25 @@ REPEATS = [
     *[({"days": ALL, "until": until}, "until_unreadable", "`until` must be a local date written YYYY-MM-DD.") for until in ("31/01/2027", "20270131", "2027-02-30")],
     ({"days": ALL, "times": 10**9}, "too_far", "the last time it would be sent falls after 9999-12-31."),
     ({"days": []}, "days_empty", "`days` is empty: leave it out for a reminder sent once."),
+    *[({**INTERVAL, "every_minutes": every}, "interval_too_short", "`every_minutes` must be a whole number of minutes, 15 or more.") for every in (10, "45")],
+    *[(rule, "interval_incomplete", "`every_minutes` and `window_end` go together: give both or neither.") for rule in ({"days": ALL, "every_minutes": 45}, {"days": ALL, "window_end": "20:00"})],
+    ({"every_minutes": 45, "window_end": "20:00"}, "interval_without_days", "`every_minutes` needs `days`; all seven for every day."),
+    *[({**INTERVAL, "window_end": end}, "window_end_unreadable", "`window_end` must be a local time written HH:MM.") for end in ("20", "8:00", "25:00")],
+    ({**INTERVAL, "window_end": "08:00"}, "window_end_not_after_start", "`window_end` 08:00 is not after the window's start, 08:00; a window ends on the day it starts."),
+    ({**INTERVAL, "window_end": "08:30"}, "window_too_short", "every 45 minutes from 08:00 to 08:30 fits only one time. Ask the user for a longer window or a shorter interval."),
+    ({**INTERVAL, "every_minutes": 10**12}, "window_too_short", "every 1000000000000 minutes from 08:00 to 20:00 fits only one time. Ask the user for a longer window or a shorter interval."),
+    ({"for_days": 5}, "for_days_without_days", "`for_days` needs `days`; a reminder sent once has no end."),
+    *[({"days": ALL, "for_days": 5, **end}, "for_days_and_end", "give `for_days`, `until` or `times`, only one.") for end in ({"until": "2027-01-31"}, {"times": 3})],
+    ({"days": ALL, "for_days": 0}, "for_days_below_one", "`for_days` must be 1 or more."),
+    *[({"days": ALL, "for_days": value}, "for_days_below_one", "`for_days` must be 1 or more.") for value in ("14", True)],
+    ({**INTERVAL, "times": 10**12}, "too_far", "the last time it would be sent falls after 9999-12-31."),
+    ({"days": ALL, "for_days": 10**9}, "too_far", "the last time it would be sent falls after 9999-12-31."),
 ]
 
 
 @pytest.mark.parametrize("language, text, when, refusal, kind, recurrence", [
     *[(*(("es", "llamar al banco") if n % 2 else ("en", "call the bank")), "2026-12-16 08:00", reason, kind, rule) for n, (rule, kind, reason) in enumerate(REPEATS)],
+    ("en", "call the bank", "2026-12-14 09:00", "2026-12-14 09:00 is on a date before the user's current local date. Ask the user for today or a later day.", "past", INTERVAL),
     ("en", "call the bank", "9999-12-31 08:00", "the last time it would be sent falls after 9999-12-31.", "too_far", {"days": ["mon"]}),
     ("es", "llamar al banco", "mañana", "`when` must be the user's local time written YYYY-MM-DD HH:MM. Ask the user for the date and time.", "unreadable", {}),
     ("en", "call the bank", "tomorrow", "`when` must be the user's local time written YYYY-MM-DD HH:MM. Ask the user for the date and time.", "unreadable", {}),
@@ -231,23 +247,43 @@ ONCE_ES, ONCE_EN = "el miércoles 16 de diciembre a las 08:00.", "on Wednesday, 
 BERLIN_NOW = datetime(2027, 3, 26, 12, 0, tzinfo=timezone.utc)
 SERIES = [
     ("America/Lima", "2026-12-16 08:00", {"days": ALL, "times": 10}, EVERY, "2026-12-16", "08:00", "2026-12-16 13:00:00",
-     "todos los días a las 08:00, del miércoles 16 al viernes 25 de diciembre.", "every day at 08:00, from Wednesday, December 16 to Friday, December 25."),
+     "todos los días a las 08:00, del miércoles 16 al viernes 25 de diciembre.", "every day at 08:00, from Wednesday, December 16 to Friday, December 25.", {}),
     ("America/Lima", "2026-12-16 08:00", {"days": ["thu", "mon"], "until": "2027-01-31"}, "mon,thu", "2026-12-17", "08:00", "2026-12-17 13:00:00",
-     "los lunes y jueves a las 08:00, del jueves 17 de diciembre al jueves 28 de enero.", "on Mondays and Thursdays at 08:00, from Thursday, December 17 to Thursday, January 28."),
+     "los lunes y jueves a las 08:00, del jueves 17 de diciembre al jueves 28 de enero.", "on Mondays and Thursdays at 08:00, from Thursday, December 17 to Thursday, January 28.", {}),
     ("America/Lima", "2026-12-16 08:00", {"days": ["thu", "mon", "mon"], "times": 3}, "mon,thu", "2026-12-17", "08:00", "2026-12-17 13:00:00",
-     "los lunes y jueves a las 08:00, del jueves 17 al jueves 24 de diciembre.", "on Mondays and Thursdays at 08:00, from Thursday, December 17 to Thursday, December 24."),
+     "los lunes y jueves a las 08:00, del jueves 17 al jueves 24 de diciembre.", "on Mondays and Thursdays at 08:00, from Thursday, December 17 to Thursday, December 24.", {}),
     ("America/Lima", "2026-12-16 08:00", {"days": ["fri", "mon", "wed"]}, "mon,wed,fri", "2026-12-16", "08:00", "2026-12-16 13:00:00",
-     "los lunes, miércoles y viernes a las 08:00, desde el miércoles 16 de diciembre.", "on Mondays, Wednesdays and Fridays at 08:00, starting Wednesday, December 16."),
-    ("America/Lima", "2026-12-16 08:00", {"days": ALL, "times": 1}, EVERY, "2026-12-16", "08:00", "2026-12-16 13:00:00", ONCE_ES, ONCE_EN),
-    ("America/Lima", "2026-12-16 08:00", {"days": ALL, "until": "2026-12-16"}, EVERY, "2026-12-16", "08:00", "2026-12-16 13:00:00", ONCE_ES, ONCE_EN),
+     "los lunes, miércoles y viernes a las 08:00, desde el miércoles 16 de diciembre.", "on Mondays, Wednesdays and Fridays at 08:00, starting Wednesday, December 16.", {}),
+    ("America/Lima", "2026-12-16 08:00", {"days": ALL, "times": 1}, EVERY, "2026-12-16", "08:00", "2026-12-16 13:00:00", ONCE_ES, ONCE_EN, {}),
+    ("America/Lima", "2026-12-16 08:00", {"days": ALL, "until": "2026-12-16"}, EVERY, "2026-12-16", "08:00", "2026-12-16 13:00:00", ONCE_ES, ONCE_EN, {}),
     ("Europe/Berlin", "2027-03-28 02:30", {"days": ALL}, EVERY, "2027-03-28", "02:30", "2027-03-28 01:30:00",
-     "todos los días a las 02:30, desde el domingo 28 de marzo.", "every day at 02:30, starting Sunday, March 28."),
+     "todos los días a las 02:30, desde el domingo 28 de marzo.", "every day at 02:30, starting Sunday, March 28.", {}),
+    *[("America/Lima", when, rule, days, *first, f"{es}.", f"{en}.", extra) for when, rule, days, first, es, en, extra in [
+        ("2026-12-16 09:00", {"days": WEEK, "every_minutes": 45, "window_end": "20:00", "for_days": 14}, "mon,tue,wed,thu,fri", ("2026-12-16", "09:00", "2026-12-16 14:00:00"),
+         "de lunes a viernes, cada 45 minutos de 09:00 a 19:30, del miércoles 16 al martes 29 de diciembre", "Monday to Friday, every 45 minutes from 09:00 to 19:30, from Wednesday, December 16 to Tuesday, December 29", {"until": "2026-12-29", "window": (45, "09:00", "19:30")}),
+        ("2026-12-16 09:00", {"days": ALL, "every_minutes": 45, "window_end": "20:00"}, EVERY, ("2026-12-16", "09:00", "2026-12-16 14:00:00"),
+         "todos los días, cada 45 minutos de 09:00 a 19:30, desde el miércoles 16 de diciembre", "every day, every 45 minutes from 09:00 to 19:30, starting Wednesday, December 16", {"window": (45, "09:00", "19:30")}),
+        ("2026-12-16 09:00", {"days": ["wed"], "every_minutes": 15, "window_end": "09:15", "for_days": 1}, "wed", ("2026-12-16", "09:00", "2026-12-16 14:00:00"),
+         "el miércoles 16 de diciembre, cada 15 minutos de 09:00 a 09:15", "on Wednesday, December 16, every 15 minutes from 09:00 to 09:15", {"until": "2026-12-16", "window": (15, "09:00", "09:15")}),
+        ("2026-12-16 09:00", {"days": ["sat"], "every_minutes": 60, "window_end": "12:00", "until": "2026-12-26"}, "sat", ("2026-12-19", "09:00", "2026-12-19 14:00:00"),
+         "los sábados, cada hora de 09:00 a 12:00, del sábado 19 al sábado 26 de diciembre", "on Saturdays, every hour from 09:00 to 12:00, from Saturday, December 19 to Saturday, December 26", {"window": (60, "09:00", "12:00")}),
+        ("2026-12-16 09:00", {"days": ["mon", "tue", "wed"], "every_minutes": 120, "window_end": "13:00", "until": "2026-12-23"}, "mon,tue,wed", ("2026-12-16", "09:00", "2026-12-16 14:00:00"),
+         "de lunes a miércoles, cada 2 horas de 09:00 a 13:00, del miércoles 16 al miércoles 23 de diciembre", "Monday to Wednesday, every 2 hours from 09:00 to 13:00, from Wednesday, December 16 to Wednesday, December 23", {"window": (120, "09:00", "13:00")}),
+        ("2026-12-16 09:00", {"days": ["sat"], "every_minutes": 90, "window_end": "12:00", "until": "2026-12-26"}, "sat", ("2026-12-19", "09:00", "2026-12-19 14:00:00"),
+         "los sábados, cada 90 minutos de 09:00 a 12:00, del sábado 19 al sábado 26 de diciembre", "on Saturdays, every 90 minutes from 09:00 to 12:00, from Saturday, December 19 to Saturday, December 26", {"window": (90, "09:00", "12:00")}),
+        ("2026-12-16 08:00", {"days": ALL, "for_days": 10}, EVERY, ("2026-12-16", "08:00", "2026-12-16 13:00:00"),
+         "todos los días a las 08:00, del miércoles 16 al viernes 25 de diciembre", "every day at 08:00, from Wednesday, December 16 to Friday, December 25", {"until": "2026-12-25"}),
+        ("2026-12-16 08:00", {"days": WEEK}, "mon,tue,wed,thu,fri", ("2026-12-16", "08:00", "2026-12-16 13:00:00"),
+         "de lunes a viernes a las 08:00, desde el miércoles 16 de diciembre", "Monday to Friday at 08:00, starting Wednesday, December 16", {}),
+        ("2026-12-16 08:00", {"days": ["sat", "sun", "mon"]}, "mon,sat,sun", ("2026-12-19", "08:00", "2026-12-19 13:00:00"),
+         "los lunes, sábados y domingos a las 08:00, desde el sábado 19 de diciembre", "on Mondays, Saturdays and Sundays at 08:00, starting Saturday, December 19", {}),
+    ]],
 ]
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
-@pytest.mark.parametrize("zone, when, rule, days, local_date, local_time, due_at, span_es, span_en", SERIES)
-def test_a_recurring_task_is_stored_and_confirmed_by_code(tmp_path, caplog, language, zone, when, rule, days, local_date, local_time, due_at, span_es, span_en):
+@pytest.mark.parametrize("zone, when, rule, days, local_date, local_time, due_at, span_es, span_en, extra", SERIES)
+def test_a_recurring_task_is_stored_and_confirmed_by_code(tmp_path, caplog, language, zone, when, rule, days, local_date, local_time, due_at, span_es, span_en, extra):
     db, session = setup_user(tmp_path, language, zone)
     confirmations = {}
 
@@ -256,7 +292,8 @@ def test_a_recurring_task_is_stored_and_confirmed_by_code(tmp_path, caplog, lang
 
     (row,) = rows_of(db, session.user_id)
     assert result.startswith(f"Scheduled task [{row['id']}] ")
-    assert (row["days"], row["until_date"], row["times"], row["occurrences"]) == (days, rule.get("until"), rule.get("times"), 0)
+    assert (row["days"], row["until_date"], row["times"], row["occurrences"]) == (days, extra.get("until", rule.get("until")), rule.get("times"), 0)
+    assert (row["every_minutes"], row["window_start"], row["window_end"]) == extra.get("window", (None, None, None))
     assert (row["local_date"], row["local_time"], row["due_at"]) == (local_date, local_time, due_at)
     assert confirmations == {row["id"]: (SERIES_ES.format(span_es) if language == "es" else SERIES_EN.format(span_en))}
     assert [m for m in caplog.messages if m.endswith("1 active")] and not any(PILL[language] in m for m in caplog.messages)
@@ -275,8 +312,20 @@ def test_an_older_database_gains_the_table_on_start_and_starting_twice_changes_n
     with contextlib.closing(_connect(db)) as conn:
         columns = [row["name"] for row in conn.execute("PRAGMA table_info(scheduled_tasks)")]
         keys = conn.execute("PRAGMA foreign_key_list(scheduled_tasks)").fetchall()
-    assert columns == ["id", "user_id", "kind", "text", "channel", "key", "local_date", "local_time", "due_at", "days", "until_date", "times", "occurrences", "state", "done_at", "attempts", "claimed_at", "created_at"]
+    assert columns == ["id", "user_id", "kind", "text", "channel", "key", "local_date", "local_time", "due_at", "days", "until_date", "times", "occurrences", "state", "done_at", "attempts", "claimed_at", "created_at", "every_minutes", "window_start", "window_end"]
     assert [(key["table"], key["on_delete"]) for key in keys] == [("users", "CASCADE")]
+    fill(db, create_user_with_channel(db, "Lena", "discord", "key-1"), 1)
+    with contextlib.closing(_connect(db)) as conn:
+        for column in columns[-3:]:
+            conn.execute(f"ALTER TABLE scheduled_tasks DROP COLUMN {column}")
+        conn.commit()
+
+    init_db(db)
+    init_db(db)
+
+    with contextlib.closing(_connect(db)) as conn:
+        (row,) = conn.execute("SELECT * FROM scheduled_tasks").fetchall()
+    assert sorted(row.keys()) == sorted(columns) and (row["text"], row["every_minutes"], row["window_start"], row["window_end"]) == ("tarea 0", None, None, None)
 
 
 TEXTS = {"es": "llamar al banco", "en": "call the bank"}
@@ -438,6 +487,10 @@ SENDS = [
     ("America/Lima", NOW, "2026-12-16 08:00", {"days": ALL, "times": 1}, "2026-12-16 13:00:30", False, ("2026-12-16", "2026-12-16 13:00:00", 1, "done"), "finished, 1 occurrence(s) counted"),
     ("America/Lima", NOW, "2026-12-16 08:00", {"days": ALL, "until": "2026-12-16"}, "2026-12-16 13:00:30", False, ("2026-12-16", "2026-12-16 13:00:00", 1, "done"), "finished, 1 occurrence(s) counted"),
     ("Europe/Berlin", BERLIN_NOW, "2027-03-27 08:00", {"days": ALL}, "2027-03-27 07:00:30", False, ("2027-03-28", "2027-03-28 06:00:00", 1, "active"), "next on 2027-03-28, 1 occurrence(s) counted"),
+    ("America/Lima", NOW, "2026-12-16 09:00", INTERVAL, "2026-12-16 14:00:30", False, ("2026-12-16", "2026-12-16 14:45:00", 1, "active", "09:45"), "next on 2026-12-16, 1 occurrence(s) counted"),
+    ("America/Lima", utc("2026-12-16 14:20:00"), "2026-12-16 09:00", {**INTERVAL, "window_end": "09:45"}, "2026-12-16 14:45:30", False, ("2026-12-17", "2026-12-17 14:00:00", 1, "active", "09:00"), "next on 2026-12-17, 1 occurrence(s) counted"),
+    ("America/Lima", utc("2026-12-16 14:20:00"), "2026-12-16 09:00", {**INTERVAL, "window_end": "09:45", "for_days": 1}, "2026-12-16 14:45:30", False, ("2026-12-16", "2026-12-16 14:45:00", 1, "done", "09:45"), "finished, 1 occurrence(s) counted"),
+    ("Europe/Berlin", BERLIN_NOW, "2027-03-28 01:30", {**INTERVAL, "window_end": "04:00"}, "2027-03-28 00:30:30", False, ("2027-03-28", "2027-03-28 01:00:00", 1, "active", "03:00"), "next on 2027-03-28, 1 occurrence(s) counted"),
     ("America/Lima", NOW, "2026-12-16 08:00", {"days": ALL}, "2026-12-16 13:00:30", True, ("2026-12-16", "2026-12-16 13:00:00", 0, "done"), "no longer active, left as it was"),
     ("America/Lima", NOW, "2026-12-16 08:00", {"days": ALL, "times": 1}, "2026-12-16 13:00:30", True, ("2026-12-16", "2026-12-16 13:00:00", 0, "done"), "no longer active, left as it was"),
 ]
@@ -463,7 +516,8 @@ def test_a_recurring_task_sent_on_time_moves_to_its_next_occurrence_or_ends(tmp_
 
     row, saved = row_of(db, task["id"]), get_messages(db, session.user_id)
     assert text == REMINDERS[language] and len(saved) == before + 1 and (saved[-1]["role"], saved[-1]["content"]) == ("assistant", text)
-    assert (row["local_date"], row["due_at"], row["occurrences"], row["state"], row["claimed_at"]) == (*expected, None)
+    assert (row["local_date"], row["due_at"], row["occurrences"], row["state"], row["claimed_at"]) == (*expected[:4], None)
+    assert "every_minutes" not in rule or row["local_time"] == expected[4]
     assert expected[3] != "active" or row["attempts"] == 0
     assert not cancelled or row["done_at"] == "2026-12-16 13:00:40"
     assert f"schedule: user {session.user_id} — task {task['id']} {journal}" in caplog.messages

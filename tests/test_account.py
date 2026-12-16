@@ -63,6 +63,7 @@ def test_export_writes_every_record_without_channel_keys():
         deactivate_message(db_path, user_id, undone_id)
         save_message(db_path, user_id, "user", "hola")
         core_db.add_scheduled_task(db_path, user_id, "call the bank", "discord", "key-123", "2030-01-02", "09:00", "2030-01-02 14:00:00", max_active=50)
+        core_db.add_scheduled_task(db_path, user_id, "drink water", "discord", "key-123", "2030-01-02", "09:00", "2030-01-02 14:00:00", max_active=50, days="mon", every_minutes=45, window_start="09:00", window_end="19:30")
 
         with patch("core.account.config.EXPORTS_DIR", exports_dir):
             path = export_user(db_path, user_id)
@@ -70,7 +71,8 @@ def test_export_writes_every_record_without_channel_keys():
         with open(path) as export_file:
             exported = json.load(export_file)
 
-        assert [t["channel"] for t in exported["scheduled_tasks"]] == ["discord"]
+        assert [t["channel"] for t in exported["scheduled_tasks"]] == ["discord", "discord"]
+        assert [(t["every_minutes"], t["window_start"], t["window_end"]) for t in exported["scheduled_tasks"]] == [(None, None, None), (45, "09:00", "19:30")]
         assert "key" not in exported["scheduled_tasks"][0]
         assert exported["user"]["name"] == "Ana"
         assert {fact["content"] for fact in exported["facts"]} == {"likes tea", "lives in Panama"}
@@ -183,6 +185,21 @@ def test_purge_due_accounts_erases_an_expired_account_and_its_export():
         assert purged == [user_id]
         assert get_user(db_path, user_id) is None
         assert not os.path.exists(path)
+
+
+def test_guard_purging_an_account_erases_its_interval_task():
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = os.path.join(tmp, "test.db")
+        init_db(db_path)
+        user_id = create_user_with_channel(db_path, "Lena", "discord", "key-1")
+        core_db.add_scheduled_task(db_path, user_id, "drink water", "discord", "key-1", "2030-01-02", "09:00", "2030-01-02 14:00:00", max_active=50, days="mon", every_minutes=45, window_start="09:00", window_end="19:30")
+
+        with patch("core.account.config.EXPORTS_DIR", os.path.join(tmp, "exports")):
+            deactivate_account(db_path, user_id)
+            purge_due_accounts(db_path, now=datetime(2100, 1, 1, tzinfo=timezone.utc))
+
+        with contextlib.closing(_connect(db_path)) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM scheduled_tasks WHERE user_id=?", (user_id,)).fetchone()[0] == 0
 
 
 def test_purge_due_accounts_leaves_the_still_deactivated_and_the_active_untouched():

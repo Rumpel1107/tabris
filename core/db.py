@@ -125,7 +125,10 @@ def init_db(db_path):
                 done_at     TEXT,
                 attempts    INTEGER NOT NULL DEFAULT 0,
                 claimed_at  TEXT,
-                created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+                every_minutes INTEGER,
+                window_start TEXT,
+                window_end TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_scheduled_tasks_due ON scheduled_tasks(state, due_at);
 
@@ -145,6 +148,10 @@ def init_db(db_path):
         messages_cols = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
         if "attachment" not in messages_cols:
             conn.execute("ALTER TABLE messages ADD COLUMN attachment TEXT")
+        task_cols = {row[1] for row in conn.execute("PRAGMA table_info(scheduled_tasks)")}
+        for name in ("every_minutes", "window_start", "window_end"):
+            if name not in task_cols:
+                conn.execute(f"ALTER TABLE scheduled_tasks ADD COLUMN {name} " + ("INTEGER" if name == "every_minutes" else "TEXT"))
         conn.commit()
     os.chmod(db_path, 0o600)  # sqlite creates the file with the process umask, which is not restrictive enough for personal data
 
@@ -544,7 +551,7 @@ def get_user_records(db_path: str, user_id: int) -> dict:
         ).fetchall()
         scheduled_tasks = conn.execute(
             "SELECT id, user_id, kind, text, channel, local_date, local_time, due_at, days, until_date, "
-            "times, occurrences, state, done_at, attempts, claimed_at, created_at "
+            "times, occurrences, every_minutes, window_start, window_end, state, done_at, attempts, claimed_at, created_at "
             "FROM scheduled_tasks WHERE user_id=? ORDER BY id", (user_id,)
         ).fetchall()
         return {
@@ -560,7 +567,8 @@ def get_user_records(db_path: str, user_id: int) -> dict:
 def add_scheduled_task(
     db_path: str, user_id: int, text: str, channel: str, key: str, local_date: str, local_time: str,
     due_at: str, max_active: int, days: str | None = None, until_date: str | None = None,
-    times: int | None = None,
+    times: int | None = None, every_minutes: int | None = None, window_start: str | None = None,
+    window_end: str | None = None,
 ) -> tuple[int, int, bool] | None:
     """Store a reminder unless an active duplicate exists or the limit is reached."""
     with contextlib.closing(_connect(db_path)) as conn:
@@ -570,11 +578,18 @@ def add_scheduled_task(
             active = conn.execute(
                 "SELECT COUNT(*) FROM scheduled_tasks WHERE user_id=? AND state='active'", (user_id,)
             ).fetchone()[0]
-            duplicate = conn.execute(
-                "SELECT id FROM scheduled_tasks WHERE user_id=? AND state='active' AND kind='reminder' "
-                "AND text=? AND due_at=? AND days IS ? AND until_date IS ? AND times IS ?",
-                (user_id, text, due_at, days, until_date, times),
-            ).fetchone()
+            if every_minutes is None:
+                duplicate = conn.execute(
+                    "SELECT id FROM scheduled_tasks WHERE user_id=? AND state='active' AND kind='reminder' "
+                    "AND text=? AND due_at=? AND days IS ? AND until_date IS ? AND times IS ? AND every_minutes IS NULL",
+                    (user_id, text, due_at, days, until_date, times),
+                ).fetchone()
+            else:
+                duplicate = conn.execute(
+                    "SELECT id FROM scheduled_tasks WHERE user_id=? AND state='active' AND kind='reminder' "
+                    "AND text=? AND days IS ? AND every_minutes=? AND window_start=? AND window_end=?",
+                    (user_id, text, days, every_minutes, window_start, window_end),
+                ).fetchone()
             if duplicate:
                 conn.execute("COMMIT")
                 return duplicate["id"], active, False
@@ -582,9 +597,9 @@ def add_scheduled_task(
                 conn.execute("COMMIT")
                 return None
             cursor = conn.execute(
-                "INSERT INTO scheduled_tasks (user_id, kind, text, channel, key, local_date, local_time, due_at, days, until_date, times) "
-                "VALUES (?, 'reminder', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (user_id, text, channel, key, local_date, local_time, due_at, days, until_date, times),
+                "INSERT INTO scheduled_tasks (user_id, kind, text, channel, key, local_date, local_time, due_at, days, until_date, times, every_minutes, window_start, window_end) "
+                "VALUES (?, 'reminder', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (user_id, text, channel, key, local_date, local_time, due_at, days, until_date, times, every_minutes, window_start, window_end),
             )
             task_id = cursor.lastrowid
             conn.execute("COMMIT")
@@ -597,19 +612,19 @@ def get_active_tasks(db_path: str, user_id: int) -> list[dict]:
     """Return every active scheduled task owned by the user, in due order."""
     with contextlib.closing(_connect(db_path)) as conn:
         rows = conn.execute(
-            "SELECT id, text, local_date, local_time, due_at, days, until_date, times, occurrences "
+            "SELECT id, text, local_date, local_time, due_at, days, until_date, times, occurrences, every_minutes, window_start, window_end "
             "FROM scheduled_tasks WHERE user_id=? AND state='active' ORDER BY due_at, id",
             (user_id,),
         ).fetchall()
         return [dict(row) for row in rows]
 
-def set_task_dues(db_path: str, user_id: int, dues: list[tuple[int, str]]) -> None:
-    """Update active task due times only for the owning user."""
+def set_task_dues(db_path: str, user_id: int, dues: list[tuple[int, str, str, str]]) -> None:
+    """Update active task due times and local positions only for the owning user."""
     with contextlib.closing(_connect(db_path)) as conn:
         with conn:
             conn.executemany(
-                "UPDATE scheduled_tasks SET due_at=? WHERE id=? AND user_id=? AND state='active'",
-                [(due_at, task_id, user_id) for task_id, due_at in dues],
+                "UPDATE scheduled_tasks SET due_at=?, local_date=?, local_time=? WHERE id=? AND user_id=? AND state='active'",
+                [(due_at, local_date, local_time, task_id, user_id) for task_id, due_at, local_date, local_time in dues],
             )
 
 def claim_due_tasks(
@@ -619,7 +634,7 @@ def claim_due_tasks(
     with contextlib.closing(_connect(db_path)) as conn:
         candidates = conn.execute(
             "SELECT t.id, t.user_id, t.text, t.channel, t.key, t.local_date, t.local_time, t.due_at, "
-            "t.days, t.until_date, t.times, t.occurrences, u.timezone, u.language, "
+            "t.days, t.until_date, t.times, t.occurrences, t.every_minutes, t.window_start, t.window_end, u.timezone, u.language, "
             "EXISTS (SELECT 1 FROM user_channels c WHERE c.user_id=t.user_id "
             "AND c.channel=t.channel AND c.key=t.key) AS owned "
             "FROM scheduled_tasks t JOIN users u ON u.id=t.user_id "
@@ -680,6 +695,7 @@ def finish_task(
 
 def advance_task(
     db_path: str, task_id: int, occurrences: int, local_date: str, due_at: str, message: str,
+    local_time: str | None = None,
 ) -> tuple[bool, int | None]:
     """Advance an active recurring task and save its sent message atomically."""
     with contextlib.closing(_connect(db_path)) as conn:
@@ -687,9 +703,9 @@ def advance_task(
         conn.execute("BEGIN IMMEDIATE")
         try:
             cursor = conn.execute(
-                "UPDATE scheduled_tasks SET local_date=?, due_at=?, occurrences=?, attempts=0, claimed_at=NULL "
+                "UPDATE scheduled_tasks SET local_date=?, due_at=?, local_time=COALESCE(?, local_time), occurrences=?, attempts=0, claimed_at=NULL "
                 "WHERE id=? AND state='active'",
-                (local_date, due_at, occurrences, task_id),
+                (local_date, due_at, local_time, occurrences, task_id),
             )
             message_id = _insert_task_message(conn, task_id, message)
             conn.execute("COMMIT")
