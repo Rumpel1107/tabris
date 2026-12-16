@@ -16,6 +16,7 @@ import core.schedule as schedule
 from core.schedule import SCHEDULE_TASK_TOOL
 from core.strings import msg
 from core.onboarding import ResolvedLocation
+from core.prompt import fence_tool_output
 from tests.test_schedule import ALL, NOW, OTHER_TEXTS, PILL, rows_of, setup_user
 
 TEXTS = {"es": "llamar al banco", "en": "call the bank"}
@@ -156,3 +157,101 @@ def test_changing_city_recomputes_the_users_active_tasks_in_the_new_zone(mock_ch
     assert [r for r in after if r["id"] in (3, 4)] == [r for r in before if r["id"] in (3, 4)]
     assert dues[:2] == (["2026-12-16 14:00:00", "2026-12-16 13:00:00"] if ambiguous else ["2026-12-16 08:00:00", "2026-12-16 07:00:00"])
     assert case != "same-turn" or (after[-1]["due_at"] == "2030-01-03 08:00:00" and reply.endswith(RENTED[language]))
+
+
+DONE = {"es": ("Listo, cancelada.", "El dólar hoy está a 4.100"), "en": ("Done, cancelled.", "The rate today is 4,100")}
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("case", ["plain", "city", pytest.param("withheld", marks=WITHHELD)])
+@patch("core.conversation.resolve_location")
+@patch("core.conversation.web_search")
+@patch("core.conversation.providers.chat")
+def test_a_turn_lists_then_cancels_and_a_withheld_reply_names_the_cancel(mock_chat, mock_search, mock_resolve, tmp_path, language, case):
+    db, session = setup_user(tmp_path, language)
+    session.conversation_history = [{"role": "system", "content": "sys"}]
+    schedule.schedule_reminder(db, session, "America/Lima", {}, TEXTS[language], "2030-01-02 09:00")
+    (task,) = rows_of(db)
+    mock_resolve.return_value = ResolvedLocation(city="Berlin", timezone="Europe/Berlin", ambiguous=False)
+    calls = [tool_call("update_profile", city="Berlín")] * (case == "city") + [tool_call("list_tasks"), tool_call("cancel_task", task_id=task["id"])]
+    answer = DONE[language][case == "withheld"]
+    mock_chat.side_effect = [providers.ChatResponse(content=None, tool_calls=[c]) for c in calls] + [providers.ChatResponse(content=answer, tool_calls=None)] * 4
+
+    with patch("core.freshness.classify", return_value="fresh" if case == "withheld" else "stable"):
+        reply = handle_turn(session, TEXTS[language], "general", db)
+
+    zone = "Europe/Berlin" if case == "city" else "America/Lima"
+    listing = f"Active tasks: 1 of 50. Times are the user's local time ({zone}).\n[{task['id']}] {TEXTS[language]} — next: 2030-01-02 09:00 Wednesday; once"
+    assert rows_of(db)[0]["state"] == "done"
+    assert fence_tool_output(listing) in [m["content"] for m in mock_chat.call_args_list[-1].args[1] if m.get("role") == "tool"]
+    notice = msg("fresh_value_withheld", language)
+    assert (reply.startswith(notice) and msg("action_cancel_task", language) in reply) if case == "withheld" else (reply == answer and notice not in reply)
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("whose, applied, states", [("own", ["cancel_task"], ["done", "active"]), ("other", [], ["active", "active"])])
+@patch("core.conversation.providers.chat")
+def test_only_a_cancel_that_happened_is_named_applied(mock_chat, tmp_path, language, whose, applied, states):
+    db, session = setup_user(tmp_path, language)
+    _, other = setup_user(tmp_path, language, name="Ivan", key="key-2")
+    for user in (session, other):
+        schedule.schedule_reminder(db, user, "America/Lima", {}, TEXTS[language], "2030-01-02 09:00")
+    target = rows_of(db)[whose == "other"]["id"]
+    mock_chat.side_effect = [providers.ChatResponse(content=None, tool_calls=[call]) for call in (tool_call("list_tasks"), tool_call("cancel_task", task_id=target))] + [providers.ChatResponse(content="Listo.", tool_calls=None)]
+    executors = {
+        "list_tasks": lambda: schedule.list_tasks(db, session.user_id, "America/Lima"),
+        "cancel_task": lambda task_id: schedule.cancel_task(db, session.user_id, task_id),
+    }
+
+    result = run_with_tools("general", [{"role": "user", "content": "x"}], tools=[schedule.LIST_TASKS_TOOL, schedule.CANCEL_TASK_TOOL], extra_executors=executors, language=language)
+
+    assert result.applied == applied
+    assert [row["state"] for row in rows_of(db)] == states
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@patch("core.conversation.providers.chat")
+def test_a_schedule_task_asked_again_stores_nothing_and_is_not_named_applied(mock_chat, tmp_path, language):
+    db, session, mock_chat.side_effect = start(tmp_path, language, then=[providers.ChatResponse(content="Listo.", tool_calls=None)], calls=1)
+    again = {"schedule_task": lambda text, when: schedule.schedule_reminder(db, session, "America/Lima", {}, text, when)}
+    again["schedule_task"](TEXTS[language], "2030-01-02 09:00")
+
+    result = run_with_tools("general", [{"role": "user", "content": "again"}], tools=[SCHEDULE_TASK_TOOL], extra_executors=again, language=language)
+
+    assert result.applied == []
+    (tool_result,) = [m["content"] for m in mock_chat.call_args_list[-1].args[1] if m.get("role") == "tool"]
+    assert schedule.ALREADY_SCHEDULED in tool_result
+    assert len(rows_of(db)) == 1
+
+
+DATES = {"es": ("miércoles 2 de enero", "jueves 3 de enero"), "en": ("Wednesday, January 2", "Thursday, January 3")}
+RECOUNT = {
+    "cancel-new": ([("schedule_task", TEXTS, "2030-01-02 09:00"), ("schedule_task", RENT, "2030-01-03 09:00"), ("cancel_task", None, 1)], ["done", "active"], [(RENT, 1, 1)]),
+    "two": ([("schedule_task", TEXTS, "2030-01-02 09:00"), ("schedule_task", RENT, "2030-01-03 09:00")], ["active", "active"], [(TEXTS, 0, 2), (RENT, 1, 2)]),
+    "cancel-empty": ([("schedule_task", TEXTS, "2030-01-02 09:00"), ("cancel_task", None, 1)], ["done"], []),
+    "cancel-older": ([("schedule_task", RENT, "2030-01-03 09:00"), ("cancel_task", None, 1)], ["done", "active"], [(RENT, 1, 1)]),
+}
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("case", list(RECOUNT))
+@patch("core.conversation.providers.chat")
+def test_every_confirmation_carries_the_active_count_at_the_turns_end_and_a_cancelled_task_has_none(mock_chat, tmp_path, language, case):
+    db, session = setup_user(tmp_path, language)
+    session.conversation_history = [{"role": "system", "content": "sys"}]
+    if case == "cancel-older":
+        schedule.schedule_reminder(db, session, "America/Lima", {}, OTHER_TEXTS[language], "2030-01-05 09:00")
+    calls, states, kept = RECOUNT[case]
+    answer = "" if case == "cancel-empty" else DONE[language][0]
+    calls = [tool_call(name, **({"task_id": when} if name == "cancel_task" else {"text": texts[language], "when": when})) for name, texts, when in calls]
+    mock_chat.side_effect = [providers.ChatResponse(content=None, tool_calls=[c]) for c in calls] + [providers.ChatResponse(content=answer, tool_calls=None)] * 4
+
+    with patch("core.freshness.classify", return_value="stable"):
+        reply = safe_handle_turn(session, "x", "general", db)
+
+    confirmations = [msg("task_once_confirmation", language, text=texts[language], date=DATES[language][day], time="09:00", count=count, limit=50) for texts, day, count in kept]
+    actions = ", ".join(msg(f"action_{name}", language) for name in ("schedule_task", "cancel_task"))
+    expected = msg("no_answer", language, agent=config.AGENT_NAME) + " " + msg("still_applied", language, actions=actions) if case == "cancel-empty" else "\n\n".join([answer, *confirmations])
+    assert reply == expected
+    assert [row["state"] for row in rows_of(db)] == states
+    assert case == "two" or TEXTS[language] not in reply

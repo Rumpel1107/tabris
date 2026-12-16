@@ -17,7 +17,7 @@ from core.onboarding import resolve_location
 from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_tool_output, fence_user_input, format_date, has_facts_marker, HISTORY_CUT_MARK, insert_facts_block, render_memory, stamp_time, strip_cut_marks, strip_facts_markers, strip_time_stamp, substitute_facts_block
 from core.recall import SEARCH_CONVERSATION_TOOL, search_conversation
 from core.search import FailedFetch, TextBudget, web_fetch, web_search
-from core.schedule import NOT_SCHEDULED, SCHEDULE_TASK_TOOL, end_with_confirmations, reschedule_for_zone, schedule_reminder
+from core.schedule import ALREADY_SCHEDULED, CANCEL_TASK_TOOL, LIST_TASKS_TOOL, NOT_CANCELLED, NOT_SCHEDULED, SCHEDULE_TASK_TOOL, cancel_task, end_with_confirmations, list_tasks, recount_confirmations, reschedule_for_zone, schedule_reminder
 from core.session import Session
 from core.strings import MESSAGES, msg
 from core.text import drop_unverifiable_links, find_urls, hosts_of, untraceable_urls
@@ -302,10 +302,10 @@ def _run_forget_fact(db_path, user_id, fact_id, turn_facts, history, language):
         return f"No active fact with id {fact_id}."
     return f"Forgotten fact [{fact_id}]: {forgotten}"
 
-# Tools whose result holds text this project did not write: a page's owner's, or one a user once pasted.
-TURN_TOOLS = [WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL, SEARCH_CONVERSATION_TOOL, SCHEDULE_TASK_TOOL]
+# Tools whose result holds text this project did not write: a user's own, a page owner's, or one a user once pasted.
+TURN_TOOLS = [WEB_SEARCH_TOOL, WEB_FETCH_TOOL, FORGET_FACT_TOOL, LIST_FACTS_TOOL, REMEMBER_FACT_TOOL, REQUEST_LINK_CODE_TOOL, UPDATE_PROFILE_TOOL, SEARCH_CONVERSATION_TOOL, SCHEDULE_TASK_TOOL, LIST_TASKS_TOOL, CANCEL_TASK_TOOL]
 
-UNTRUSTED_TOOLS = frozenset({"web_search", "web_fetch", "search_conversation"})
+UNTRUSTED_TOOLS = frozenset({"web_search", "web_fetch", "search_conversation", "list_tasks"})
 
 CALL_REFUSED = "This call could not run: {reason}."
 CALL_REFUSED_PATTERN = re.compile(re.escape(CALL_REFUSED).replace(r"\{reason\}", r"[^.\r\n]*") + r"\s*", re.IGNORECASE)
@@ -370,6 +370,7 @@ APPLIED_ACTIONS = {
     "update_profile": "action_update_profile",
     "request_link_code": "action_request_link_code",
     "schedule_task": "action_schedule_task",
+    "cancel_task": "action_cancel_task",
 }
 
 
@@ -509,7 +510,7 @@ def run_with_tools(role, messages, tools, extra_executors=None, seen_urls=None, 
                 continue
             tools_ran.append(tool_call.function.name)
             ran_now.append(tool_call.function.name)
-            if tool_call.function.name in APPLIED_ACTIONS and not message["content"].startswith(NOT_SCHEDULED):
+            if tool_call.function.name in APPLIED_ACTIONS and not message["content"].startswith((NOT_SCHEDULED, NOT_CANCELLED, ALREADY_SCHEDULED)):
                 applied.append(tool_call.function.name)
         # The only trace a tool ran: tool messages stay inside the turn and are never persisted.
         if ran_now:
@@ -645,6 +646,8 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
                 "update_profile": lambda **fields: _run_update_profile(db_path, session.user_id, **fields),
                 "search_conversation": lambda query="", from_date="", to_date="": search_conversation(db_path, session.user_id, user_timezone, query, from_date, to_date),
                 "schedule_task": lambda text, when, days=None, until=None, times=None: schedule_reminder(db_path, session, _user_timezone(db_path, session.user_id), confirmations, text, when, days, until, times),
+                "list_tasks": lambda: list_tasks(db_path, session.user_id, _user_timezone(db_path, session.user_id)),
+                "cancel_task": lambda task_id: cancel_task(db_path, session.user_id, task_id),
             },
             seen_urls=seen_urls,
             force_search=verdict != "stable",
@@ -666,6 +669,10 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
             reply, result.tools_ran, db_path, session.user_id, session.language, facts,
             written_by_code=result.withheld or replaced,
         )
+        if confirmations:
+            recount_confirmations(
+                db_path, session.user_id, session.language, _user_timezone(db_path, session.user_id), confirmations
+            )
         if not reply.strip() and not confirmations:
             error = providers.EmptyReply("reply contained no text once cleaned")
             error.applied = result.applied

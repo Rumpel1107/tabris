@@ -50,6 +50,7 @@ MESSAGES = {
         "task_starting":           "desde el {first}",
         "task_and":                "y",
         "action_schedule_task":    "programé una tarea",
+        "action_cancel_task":      "cancelé una tarea",
         "account_deactivated":     "Hola. Tu cuenta se encuentra suspendida y por eso no puedo seguir respondiendo tus mensajes. Tu información se borrará de forma definitiva el {deadline}. Si cambiaste de opinión, escribe al administrador de {agent} antes de esa fecha para restaurar tu acceso.",
     },
     "en": {
@@ -103,6 +104,7 @@ MESSAGES = {
         "task_starting":           "starting {first}",
         "task_and":                "and",
         "action_schedule_task":    "scheduled a task",
+        "action_cancel_task":      "cancelled a task",
         "account_deactivated":     "Hello. Your account is suspended, so I can't keep answering your messages. Your information will be permanently erased on {deadline}. If you changed your mind, write to the administrator of {agent} before that date to restore your access.",
     },
 }

@@ -3,7 +3,7 @@ import re
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
-from core.db import add_scheduled_task, advance_task, claim_due_tasks, count_task_refusal, finish_task, get_active_tasks, get_user, set_task_dues
+from core.db import add_scheduled_task, advance_task, cancel_scheduled_task, claim_due_tasks, count_task_refusal, finish_task, get_active_tasks, get_user, set_task_dues
 from core.strings import MONTHS, WEEKDAYS, WEEKDAYS_PLURAL, msg
 
 logger = logging.getLogger(__name__)
@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 MAX_ACTIVE_TASKS = 50  # maximum active tasks per user
 MAX_TASK_CHARS = 500  # maximum reminder text length
 NOT_SCHEDULED = "Nothing was scheduled: "
+NOT_CANCELLED = "No active task with id "
+ALREADY_SCHEDULED = "Already scheduled as task "
 CLAIM_STALE_MINUTES = 5
 MAX_SEND_ATTEMPTS = 10
 LATE_AFTER_MINUTES = 5
@@ -34,6 +36,78 @@ SCHEDULE_TASK_TOOL = {
         },
     },
 }
+
+LIST_TASKS_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "list_tasks",
+        "description": "List the user's active scheduled tasks (reminders), each with its id, its next time in the user's local time and how it repeats. Use it when the user asks what reminders or tasks they have, and before cancelling one. It takes no arguments.",
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    },
+}
+
+CANCEL_TASK_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "cancel_task",
+        "description": "Cancel one of the user's active scheduled tasks, by the id list_tasks shows. Use it ONLY when the user asks to cancel or delete a reminder. If list_tasks has not run in this turn, call it first to find the id; if more than one task could be meant, ask the user which.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer", "description": "The id of the task, as list_tasks shows it"},
+            },
+            "required": ["task_id"],
+        },
+    },
+}
+
+
+def _recurrence(task: dict) -> str:
+    """Format a task's recurrence and any finite end for the model."""
+    recurrence = "once" if task["days"] is None else _recurrence_text(task["days"], "en")
+    if task["until_date"] is not None:
+        recurrence += f", until {task['until_date']} inclusive"
+    if task["times"] is not None:
+        recurrence += f", {task['times']} times in all, {task['occurrences']} already sent"
+    return recurrence
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def list_tasks(db_path: str, user_id: int, timezone: str, now: datetime | None = None) -> str:
+    """Return this user's active tasks with their next local time and recurrence."""
+    now = now or datetime.now(dt_timezone.utc)
+    tasks = get_active_tasks(db_path, user_id)
+    count = len(tasks)
+    logger.info(f"schedule: user {user_id} — listed {count} active task(s)")
+    if not tasks:
+        return "The user has no active tasks."
+    lines = [f"Active tasks: {count} of {MAX_ACTIVE_TASKS}. Times are the user's local time ({timezone})."]
+    zone = ZoneInfo(timezone)
+    for task in tasks:
+        due_at = datetime.strptime(task["due_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt_timezone.utc)
+        moment = due_at.astimezone(zone)
+        when = "overdue since" if due_at <= now else "next:"
+        text = _one_line(task["text"])
+        lines.append(
+            f"[{task['id']}] {text} — {when} {moment:%Y-%m-%d %H:%M} "
+            f"{WEEKDAYS['en'][moment.weekday()]}"
+            f"{', awaiting delivery' if due_at <= now else ''}; {_recurrence(task)}"
+        )
+    return "\n".join(lines)
+
+
+def cancel_task(db_path: str, user_id: int, task_id: int, now: datetime | None = None) -> str:
+    """Cancel this user's active task and return a text-only result for the model."""
+    stamp = _stamp(now or datetime.now(dt_timezone.utc))
+    cancelled = 1 <= task_id <= 2**63 - 1 and cancel_scheduled_task(db_path, user_id, task_id, stamp)
+    if cancelled:
+        logger.info(f"schedule: user {user_id} — task {task_id} cancelled")
+        return f"Cancelled task [{task_id}]. It will not be sent."
+    logger.info(f"schedule: user {user_id} — cancel refused, no active task {task_id}")
+    return f"{NOT_CANCELLED}{task_id}."
 
 
 def occurrence_due(day: date, local_time: str, timezone: str) -> datetime:
@@ -132,6 +206,49 @@ def _recurrence_text(days: str, language: str) -> str:
     return msg("task_on_days", language, days=joined)
 
 
+def _confirmation(task: dict, language: str, timezone: str, count: int) -> str:
+    first = date.fromisoformat(task["local_date"])
+    days = task["days"]
+    last = (
+        _last_for_until(first, date.fromisoformat(task["until_date"]), task["local_time"], days, timezone)
+        if task["until_date"] else
+        _last_for_times(first, days, task["times"]) if task["times"] is not None else None
+    ) if days is not None else None
+    if days is None or last == first:
+        return msg(
+            "task_once_confirmation", language, text=task["text"], date=format_day(first, language),
+            time=task["local_time"], count=count, limit=MAX_ACTIVE_TASKS,
+        )
+    if last is None:
+        span = msg("task_starting", language, first=format_day(first, language))
+    else:
+        same_month = first.year == last.year and first.month == last.month
+        span = msg(
+            "task_from_to", language,
+            first=format_day(first, language, not (language == "es" and same_month)),
+            last=format_day(last, language),
+        )
+    return msg(
+        "task_recurring_confirmation", language, text=task["text"],
+        recurrence=_recurrence_text(days, language), time=task["local_time"], span=span,
+        count=count, limit=MAX_ACTIVE_TASKS,
+    )
+
+
+def recount_confirmations(
+    db_path: str, user_id: int, language: str, timezone: str, confirmations: dict[int, str]
+) -> None:
+    """Refresh confirmations against the user's active tasks at the end of a turn."""
+    active = get_active_tasks(db_path, user_id)
+    active_by_id = {task["id"]: task for task in active}
+    for task_id in list(confirmations):
+        task = active_by_id.get(task_id)
+        if task is None:
+            del confirmations[task_id]
+        else:
+            confirmations[task_id] = _confirmation(task, language, timezone, len(active))
+
+
 def schedule_reminder(
     db_path: str, session, timezone: str, confirmations: dict[int, str], text: str, when: str,
     days: list[str] | None = None, until: str | None = None, times: int | None = None,
@@ -202,26 +319,11 @@ def schedule_reminder(
     if result is None:
         return _refuse(session.user_id, "limit", f"the user already has {MAX_ACTIVE_TASKS} active tasks.")
     task_id, active, created = result
-    if stored_days is None or (last is not None and last == first):
-        confirmations[task_id] = msg(
-            "task_once_confirmation", session.language, text=text, date=format_day(first, session.language),
-            time=local_time, count=active, limit=MAX_ACTIVE_TASKS,
-        )
-    else:
-        language = session.language
-        if last is None:
-            span = msg("task_starting", language, first=format_day(first, language))
-        else:
-            same_month = first.year == last.year and first.month == last.month
-            span = msg(
-                "task_from_to", language,
-                first=format_day(first, language, not (language == "es" and same_month)),
-                last=format_day(last, language),
-            )
-        confirmations[task_id] = msg(
-            "task_recurring_confirmation", language, text=text, recurrence=_recurrence_text(stored_days, language),
-            time=local_time, span=span, count=active, limit=MAX_ACTIVE_TASKS,
-        )
+    confirmation_task = {
+        "text": text, "local_date": local_date, "local_time": local_time, "days": stored_days,
+        "until_date": until, "times": times,
+    }
+    confirmations[task_id] = _confirmation(confirmation_task, session.language, timezone, active)
     if created:
         logger.info(f"schedule: user {session.user_id} — task {task_id} stored, {active} active")
         if stored_days is not None:
@@ -229,8 +331,8 @@ def schedule_reminder(
         return f"Scheduled task [{task_id}] for {local_date} {local_time} local time. The code adds the confirmation to your reply."
     logger.info(f"schedule: user {session.user_id} — task {task_id} asked again, nothing stored")
     if stored_days is not None:
-        return f"Already scheduled as task [{task_id}] repeating on {stored_days}, next on {local_date} {local_time} local time{end}; nothing new was stored. The code adds the confirmation to your reply."
-    return f"Already scheduled as task [{task_id}] for {local_date} {local_time} local time; nothing new was stored. The code adds the confirmation to your reply."
+        return f"{ALREADY_SCHEDULED}[{task_id}] repeating on {stored_days}, next on {local_date} {local_time} local time{end}; nothing new was stored. The code adds the confirmation to your reply."
+    return f"{ALREADY_SCHEDULED}[{task_id}] for {local_date} {local_time} local time; nothing new was stored. The code adds the confirmation to your reply."
 
 
 def end_with_confirmations(reply: str, confirmations: dict[int, str]) -> str:

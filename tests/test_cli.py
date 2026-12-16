@@ -3,6 +3,8 @@ import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 import contextlib
+import logging
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -16,6 +18,7 @@ from channels.cli import get_client_key
 from core.db import _connect, add_scheduled_task, create_user_with_channel, get_messages, init_db
 from core.session import Session
 from core.strings import msg
+from tests.test_schedule import OTHER_TEXTS, rows_of
 
 
 class TestGetClientKey(unittest.TestCase):
@@ -92,11 +95,17 @@ def test_a_due_reminder_is_printed_recorded_and_joins_the_conversation_on_time_o
 
 @pytest.mark.parametrize("language", ["es", "en"])
 def test_a_due_reminder_is_found_with_the_clock_read_inside_the_call(tmp_path, capsys, language):
-    db, _, _, sessions = cli_person(tmp_path, language, "2025-12-17", "2025-12-17 14:00:00")
+    db, _, _, sessions = cli_person(tmp_path, language, "2099-01-07", "2099-01-07 14:00:00")
 
-    cli.deliver_due(db, sessions, KEY)
+    class LaterClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2099, 1, 7, 14, 0, 20, tzinfo=timezone.utc)
 
-    assert capsys.readouterr().out == TEXTS[(language, True)] + "\n"
+    with patch("channels.cli.datetime", LaterClock):
+        cli.deliver_due(db, sessions, KEY)
+
+    assert capsys.readouterr().out == TEXTS[(language, False)] + "\n"
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
@@ -124,6 +133,36 @@ def test_chat_delivers_before_every_prompt_the_first_included(tmp_path, language
     assert all(args[0] == db and args[2] == KEY for args, _ in calls)
     held = calls[0][0][1]
     assert all(args[1] is held for args, _ in calls) and held[("cli", KEY)].user_id == user_id
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("case", ["claim", "text"])
+def test_a_delivery_pass_that_fails_never_leaves_deliver_due_and_the_other_tasks_still_arrive(tmp_path, capsys, caplog, language, case):
+    db, user_id, task_id, sessions = cli_person(tmp_path, language)
+    other_id = add_scheduled_task(db, user_id, OTHER_TEXTS[language], "cli", KEY, "2026-12-16", "08:59", "2026-12-16 13:59:00", max_active=50)[0]
+    now = datetime(2026, 12, 16, 14, 0, 20, tzinfo=timezone.utc)
+    real = cli.reminder_text
+
+    def fail_for_the_first(task, when):
+        if task["id"] == task_id:
+            raise ValueError("cannot build")
+        return real(task, when)
+
+    target, effect = ("claim_due", sqlite3.OperationalError("database is locked")) if case == "claim" else ("reminder_text", fail_for_the_first)
+    with patch(f"channels.cli.{target}", side_effect=effect), caplog.at_level(logging.INFO):
+        cli.deliver_due(db, sessions, KEY, now)
+
+    first = next(row for row in rows_of(db) if row["id"] == task_id)
+    assert first["state"] == "active" and (first["claimed_at"] is None) == (case == "claim")
+    assert not any(text[language] in m for text in (CALL, OTHER_TEXTS) for m in caplog.messages)
+    if case == "claim":
+        assert capsys.readouterr().out == ""
+        assert [(r.name, r.levelno, r.getMessage()) for r in caplog.records if r.levelno >= logging.ERROR] == [("channels.cli", logging.ERROR, "delivery pass failed")]
+        return
+    text = msg("task_reminder", language, text=OTHER_TEXTS[language])
+    assert capsys.readouterr().out == text + "\n"
+    assert get_messages(db, user_id)[-1]["content"] == text and sessions[("cli", KEY)].conversation_history[-1]["content"] == text
+    assert f"schedule: user {user_id} — task {task_id} not shown, ValueError; claim kept" in caplog.messages
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import json
 import logging
 import os
 
-from core.db import deactivate_user, delete_messages_before, delete_user_completely, get_deactivated_users, get_user, get_user_records, reactivate_user
+from core.db import deactivate_user, delete_messages_before, delete_tasks_done_before, delete_user_completely, get_deactivated_users, get_user, get_user_records, reactivate_user
 from datetime import datetime, time, timedelta, timezone
 
 logger = logging.getLogger(__name__)
@@ -132,6 +132,13 @@ def purge_old_messages(db_path: str, now: datetime | None = None) -> int:
     """
     erased = delete_messages_before(db_path, retention_cutoff(now))
     logger.info(f"retention: {erased} message(s) erased")
+    return erased
+
+
+def purge_done_tasks(db_path: str, now: datetime | None = None) -> int:
+    """Erase done scheduled tasks past the conversation retention window."""
+    erased = delete_tasks_done_before(db_path, retention_cutoff(now))
+    logger.info(f"retention: {erased} done task(s) erased")
     return erased
 
 

@@ -23,8 +23,20 @@ def deliver_due(db_path: str, sessions: dict, key: str, now: datetime | None = N
     """Print this terminal's due reminders and record each one."""
     if now is None:
         now = datetime.now(timezone.utc)
-    for task in claim_due(db_path, "cli", now, key=key):
-        text = reminder_text(task, now)
+    try:
+        tasks = claim_due(db_path, "cli", now, key=key)
+    except Exception:
+        logger.exception("delivery pass failed")
+        return
+    for task in tasks:
+        try:
+            text = reminder_text(task, now)
+        except Exception as error:
+            logger.warning(
+                f"schedule: user {task['user_id']} — task {task['id']} not shown, "
+                f"{type(error).__name__}; claim kept"
+            )
+            continue
         print(text)
         try:
             record_delivery(db_path, sessions, task, text, now)

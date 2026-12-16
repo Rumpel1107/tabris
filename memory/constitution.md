@@ -40,10 +40,12 @@ uses.
 8. FACTS ARE APPEND-ONLY: a fact that becomes false or obsolete is retired by soft-delete
    (`is_active = 0`, scoped by `user_id`), never edited in place, never hard-deleted. A change of
    information is a retirement plus an insertion.
-9. TWO DELIBERATE EXCEPTIONS TO APPEND-ONLY, BOTH PRIVACY DELETIONS: erasing a whole account and
-   erasing conversation past its retention window are real deletes, because the point of each is
-   that the data stops existing. Both are reachable only from the operator tool, never from any
-   chat path — adding a third exception is a decision, not a detail.
+9. THREE DELIBERATE EXCEPTIONS TO APPEND-ONLY, ALL PRIVACY DELETIONS: erasing a whole account,
+   erasing conversation past its retention window, and erasing a scheduled task done — sent,
+   cancelled or dropped — once it has been done for that same window are real deletes, because the
+   point of each is that the data stops existing. All three are reachable only from the operator
+   tool, never from any chat path: cancelling a task in chat only marks it done. Adding a fourth
+   exception is a decision, not a detail.
 10. A USER'S DATA NEVER DERIVES FROM THE CODE CHECKOUT: the database, the channel identity file
     and every export hang off `config.DATA_DIR`, never `BASE_DIR`. A deployment keeps its data
     beside the clone, not inside it, so replacing the checkout — a redeploy, a rollback — never

@@ -15,6 +15,7 @@ Nothing before `v0.1.15` is reconstructed here — that history lives in the tag
 - On Discord, Tabris writes the reminder to you at its time, or as soon as it is back if it was offline.
 - On the command line, a reminder that came due is shown before your next message.
 - Reminders can repeat every day or on chosen weekdays, until a date or for a number of times.
+- You can ask Tabris for your pending reminders and cancel any of them.
 
 ## [v0.2.10] — 2026-12-14
 

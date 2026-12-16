@@ -704,6 +704,27 @@ def release_task(db_path: str, task_id: int) -> None:
         conn.execute("UPDATE scheduled_tasks SET claimed_at=NULL WHERE id=?", (task_id,))
         conn.commit()
 
+def cancel_scheduled_task(db_path: str, user_id: int, task_id: int, done_at: str) -> bool:
+    """Mark this user's active task done without deleting its row."""
+    with contextlib.closing(_connect(db_path)) as conn:
+        cursor = conn.execute(
+            "UPDATE scheduled_tasks SET state='done', done_at=?, claimed_at=NULL "
+            "WHERE id=? AND user_id=? AND state='active'",
+            (done_at, task_id, user_id),
+        )
+        conn.commit()
+        return cursor.rowcount == 1
+
+def delete_tasks_done_before(db_path: str, cutoff: str) -> int:
+    """Delete done scheduled tasks whose completion time is before the cutoff."""
+    with contextlib.closing(_connect(db_path)) as conn:
+        cursor = conn.execute(
+            "DELETE FROM scheduled_tasks WHERE state='done' AND done_at < ?",
+            (cutoff,),
+        )
+        conn.commit()
+        return cursor.rowcount
+
 def find_user_by_key(db_path, channel, key):
     with contextlib.closing(_connect(db_path)) as conn:
         row = conn.execute(

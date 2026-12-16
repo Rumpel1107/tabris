@@ -82,6 +82,7 @@ def test_reactivate_command_aborts_on_mismatched_confirmation(capsys):
 def test_purge_auto_erases_the_due_accounts_without_asking(capsys):
     with patch("tools.admin.purge_due_accounts", return_value=[3, 5]) as purge, \
          patch("tools.admin.purge_old_messages", return_value=0), \
+         patch("tools.admin.purge_done_tasks", create=True, return_value=0), \
          patch("builtins.input") as ask:
         main(["purge-auto"])
 
@@ -92,7 +93,8 @@ def test_purge_auto_erases_the_due_accounts_without_asking(capsys):
 
 def test_purge_auto_also_erases_conversation_past_the_window(capsys):
     with patch("tools.admin.purge_due_accounts", return_value=[]), \
-         patch("tools.admin.purge_old_messages", return_value=12) as retention:
+         patch("tools.admin.purge_old_messages", return_value=12) as retention, \
+         patch("tools.admin.purge_done_tasks", create=True, return_value=0):
         main(["purge-auto"])
 
     retention.assert_called_once_with(config.DB_PATH)
@@ -129,3 +131,14 @@ def test_purge_force_reports_a_refusal_instead_of_crashing(capsys):
         main(["purge-force", "3"])
 
     assert "grace window" in capsys.readouterr().out
+
+
+def test_purge_auto_also_erases_tasks_done_past_the_window(capsys):
+    with patch("tools.admin.purge_due_accounts", return_value=[]), \
+         patch("tools.admin.purge_old_messages", return_value=0), \
+         patch("tools.admin.purge_done_tasks", create=True, return_value=4) as tasks, \
+         patch("config.MESSAGE_RETENTION_DAYS", 30):
+        main(["purge-auto"])
+
+    tasks.assert_called_once_with(config.DB_PATH)
+    assert "Erased 4 done task(s) older than 30 days" in capsys.readouterr().out.splitlines()

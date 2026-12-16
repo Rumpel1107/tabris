@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from core.account import deactivate_account, export_user, purge_account, purge_due_accounts, purge_old_messages, reactivate_account
 from core.db import _connect, create_user, create_user_with_channel, deactivate_fact, deactivate_message, get_messages, get_user, init_db, save_fact, save_message, update_user_profile
-from core import db as core_db
+from core import account, db as core_db
 
 
 @pytest.mark.parametrize("name, expected", [
@@ -281,3 +281,23 @@ def test_reads_the_clock_when_no_moment_is_given():
     with patch("config.MESSAGE_RETENTION_DAYS", 30):
         with _database_with_messages([40]) as (db_path, _):
             assert purge_old_messages(db_path) == 1
+
+
+@pytest.mark.parametrize("text", ["llamar al banco", "call the bank"])
+def test_purge_done_tasks_erases_tasks_done_past_the_window_and_no_active_one(text):
+    stamp = lambda days: (NOW - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    with patch("config.MESSAGE_RETENTION_DAYS", 30), tempfile.TemporaryDirectory() as tmp:
+        db_path = os.path.join(tmp, "test.db")
+        init_db(db_path)
+        user_id = create_user_with_channel(db_path, "Lena", "discord", "42")
+        ids = [core_db.add_scheduled_task(db_path, user_id, f"{text} {n}", "discord", "42", "2026-07-01", "09:00", stamp(40), max_active=50)[0] for n in range(5)]
+        with contextlib.closing(_connect(db_path)) as conn:
+            for task_id, age in zip(ids[:4], (40, 40, 30, 5)):
+                conn.execute("UPDATE scheduled_tasks SET state='done', done_at=? WHERE id=?", (stamp(age), task_id))
+            conn.execute("UPDATE scheduled_tasks SET created_at=? WHERE id=?", (stamp(40), ids[4]))
+            conn.commit()
+
+        assert account.purge_done_tasks(db_path, now=NOW) == 2
+
+        with contextlib.closing(_connect(db_path)) as conn:
+            assert [row[0] for row in conn.execute("SELECT id FROM scheduled_tasks ORDER BY id")] == ids[2:]

@@ -572,3 +572,101 @@ def test_a_zone_change_recomputes_every_active_task_and_a_past_one_is_sent_late(
     schedule.record_delivery(db, {}, task, schedule.reminder_text(task, utc("2026-12-16 13:00:30")), utc("2026-12-16 13:00:31"))
     row = row_of(db, task["id"])
     assert (row["local_date"], row["due_at"]) == ("2026-12-17", "2026-12-17 07:00:00")
+
+
+PLANTS = {"es": "regar las plantas", "en": "water the plants"}
+TRASH = {"es": "sacar la basura", "en": "take out the trash"}
+
+
+@LANGUAGES
+@pytest.mark.parametrize("case, zone, hour", [("lima", "America/Lima", "09"), ("berlin", "Europe/Berlin", "15"), ("none", "America/Lima", "09")])
+def test_list_tasks_shows_only_the_users_active_tasks_in_their_local_time(tmp_path, caplog, language, case, zone, hour):
+    db, session = setup_user(tmp_path, language, key="42")
+    _, other = setup_user(tmp_path, language, name="Ivan", key="key-2")
+    rule = dict(max_active=50)
+    one = add_task(db, session.user_id, TEXTS[language], at(14, 0))[0]
+    weekly = add_scheduled_task(db, session.user_id, PILL[language], "discord", "42", "2026-12-17", "09:00", "2026-12-17 14:00:00", days="mon,thu", until_date="2027-01-31", **rule)[0]
+    daily = add_scheduled_task(db, session.user_id, PLANTS[language], "discord", "42", "2026-12-18", "09:00", "2026-12-18 14:00:00", days=",".join(ALL), times=10, **rule)[0]
+    done = add_task(db, session.user_id, OTHER_TEXTS[language], at(15, 0))[0]
+    add_task(db, other.user_id, TRASH[language], at(14, 0), key="key-2")
+    with contextlib.closing(_connect(db)) as conn:
+        conn.execute("UPDATE scheduled_tasks SET occurrences=3 WHERE id=?", (daily,))
+        for task_id in [done] + ([one, weekly, daily] if case == "none" else []):
+            conn.execute("UPDATE scheduled_tasks SET state='done', done_at='2026-12-14 10:00:00' WHERE id=?", (task_id,))
+        conn.commit()
+
+    with caplog.at_level(logging.INFO, logger="core.schedule"):
+        result = schedule.list_tasks(db, session.user_id, zone, now=NOW)
+
+    header = f"Active tasks: 3 of 50. Times are the user's local time ({zone})."
+    assert result == "The user has no active tasks." if case == "none" else result == "\n".join([
+        header,
+        f"[{one}] {TEXTS[language]} — next: 2026-12-16 {hour}:00 Wednesday; once",
+        f"[{weekly}] {PILL[language]} — next: 2026-12-17 {hour}:00 Thursday; on Mondays and Thursdays, until 2027-01-31 inclusive",
+        f"[{daily}] {PLANTS[language]} — next: 2026-12-18 {hour}:00 Friday; every day, 10 times in all, 3 already sent"])
+    assert case == "none" or f"schedule: user {session.user_id} — listed 3 active task(s)" in caplog.messages
+    assert not any(text in m for text in (TEXTS[language], PILL[language], PLANTS[language], TRASH[language]) for m in caplog.messages)
+
+
+BROKEN = {"es": "regar\nlas\r\nplantas el\tviernes", "en": "water\nthe\r\nplants on\tFriday"}
+ONE_LINE = {"es": "regar las plantas el viernes", "en": "water the plants on Friday"}
+
+
+@LANGUAGES
+def test_list_tasks_names_a_task_due_at_or_before_now_as_overdue_and_lists_each_text_on_one_line(tmp_path, language):
+    db, session = setup_user(tmp_path, language, key="42")
+    late = add_task(db, session.user_id, TEXTS[language], at(13, 0))[0]
+    edge = add_scheduled_task(db, session.user_id, PILL[language], "discord", "42", "2026-12-16", "09:00", "2026-12-16 14:00:00", days=",".join(ALL), max_active=50)[0]
+    broken = add_task(db, session.user_id, BROKEN[language], at(15, 0))[0]
+
+    result = schedule.list_tasks(db, session.user_id, "America/Lima", now=at(14, 0))
+
+    lines = result.splitlines()
+    assert len(lines) == 4
+    assert lines[1:] == [
+        f"[{late}] {TEXTS[language]} — overdue since 2026-12-16 08:00 Wednesday, awaiting delivery; once",
+        f"[{edge}] {PILL[language]} — overdue since 2026-12-16 09:00 Wednesday, awaiting delivery; every day",
+        f"[{broken}] {ONE_LINE[language]} — next: 2026-12-16 10:00 Wednesday; once"]
+    assert [row["text"] for row in rows_of(db) if row["id"] == broken] == [BROKEN[language]]
+
+
+@given(st.text())
+@example("a b\x85c\x1ed")
+@example("  \n ")
+def test_one_line_rule_has_no_line_break_and_keeps_its_words(text):
+    result = schedule._one_line(text)
+    assert len(result.splitlines()) <= 1 and result == result.strip() and "  " not in result
+    assert result.split() == text.split()
+
+
+@LANGUAGES
+@pytest.mark.parametrize("case", ["own", "other", "done", "missing", "huge"])
+def test_cancel_task_marks_only_the_users_own_active_task_done(tmp_path, caplog, language, case):
+    db, session = setup_user(tmp_path, language, key="42")
+    ivan = create_user_with_channel(db, "Ivan", "discord", "7")
+    own = add_task(db, session.user_id, TEXTS[language], at(14, 0))[0]
+    theirs = add_task(db, ivan, TRASH[language], at(14, 0), key="7")[0]
+    done = add_task(db, session.user_id, OTHER_TEXTS[language], at(15, 0))[0]
+    with contextlib.closing(_connect(db)) as conn:
+        conn.execute("UPDATE scheduled_tasks SET state='done', done_at='2026-12-14 10:00:00' WHERE id=?", (done,))
+        conn.commit()
+    schedule.claim_due(db, "discord", at(14, 0))
+    before = rows_of(db)
+    assert row_of(db, theirs)["state"] == "active"
+    target = {"own": own, "other": theirs, "done": done, "missing": 999, "huge": 2**63}[case]
+
+    with caplog.at_level(logging.INFO, logger="core.schedule"):
+        result = schedule.cancel_task(db, session.user_id, target, now=NOW)
+
+    after = rows_of(db)
+    if case == "own":
+        assert result == f"Cancelled task [{own}]. It will not be sent."
+        assert [(r["id"], r["state"], r["done_at"], r["claimed_at"]) for r in after if r not in before] == [(own, "done", "2026-12-15 15:00:00", None)]
+        assert len(after) == len(before)
+        assert f"schedule: user {session.user_id} — task {own} cancelled" in caplog.messages
+    else:
+        assert result == f"No active task with id {target}." and after == before
+        assert f"schedule: user {session.user_id} — cancel refused, no active task {target}" in caplog.messages
+    if case == "other":
+        assert store.cancel_scheduled_task(db, ivan, own, "2026-12-15 15:00:00") is False and rows_of(db) == after
+    assert not any(TEXTS[language] in m or TRASH[language] in m for m in caplog.messages)
