@@ -8,7 +8,7 @@ still cite ids.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in
 `docs/framing.md` and in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
-## [Unreleased]
+## [v0.4.1] — 2026-12-20
 
 ### Changed
 - Everyday conversation is now answered by Claude (Sonnet 5.5) for a trial, and DeepSeek answers when it cannot.
