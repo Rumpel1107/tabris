@@ -230,3 +230,12 @@ def test_a_model_that_never_answers_is_reported_without_crashing(capsys):
     printed = capsys.readouterr().out
     assert "0/2" in printed
     assert "413" in printed
+
+
+def test_the_probe_client_takes_its_timeout_and_keeps_90_by_default(monkeypatch):
+    monkeypatch.setitem(PROVIDER_CONFIG["anthropic"], "api_key", "test-key")
+    monkeypatch.setattr(probe_models, "AnthropicChat", lambda **kwargs: kwargs)
+    monkeypatch.setattr(probe_models, "OpenAI", lambda **kwargs: kwargs)
+    for provider in ("anthropic", "deepseek"):
+        assert probe_models._client(provider, timeout=120)["timeout"] == 120
+        assert probe_models._client(provider)["timeout"] == 90

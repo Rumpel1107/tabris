@@ -19,6 +19,8 @@ From the workbench, `TABRIS_DEPLOY_HOST=<ssh host> tools/remote.sh <tag>` runs i
 
 `probe_models list` reads the provider's live catalog — the only trustworthy source for a model id and for whether it takes images. `probe_models probe` calls it with a turn-shaped payload and reports whether it answered, how fast, and whether it read the image; add `--tool-choice` for any `general` or `vision` candidate, since a fresh turn forces the search tool on whichever link answers (item 35j) and a model that rejects the parameter turns every fresh turn into a failure (item 35n). Run it again whenever a provider changes its tiers or the size of a turn changes.
 
+A candidate for `general` also runs `python -m tools.probe_schedule [--model <provider:model> ...]`. Without `--model`, it probes `general`'s first two links in order and sends each link's configured effort; explicit `--model` specs carry no effort. It prints each model's cases, tokens in and out, cache reads and slowest passing call's seconds, under a 120 s timeout.
+
 ## Changing the freshness classifier
 
 Its prompt lives in `core/freshness.py`, and `tools/probe_freshness.py` imports it from there, so what the probe measures is what production runs. Change the prompt or the `router` roster only after the probe has run against the new wording or model.
@@ -41,8 +43,8 @@ Its instruction lives in `distillation_prompt` in `core/memory_manager.py`, and 
 
 ## Changing the reminder tool's description
 
-`SCHEDULE_TASK_TOOL` lives in `core/schedule.py`, and `tools/probe_schedule.py` sends it with the persona, the system prompt and `TURN_TOOLS` as a turn does, to `general`'s first two models, 3 runs a case. `--tool-file PATH` sends a candidate instead: a JSON object of the same shape. A run passes only with one `schedule_task` call whose arguments, `text` aside, equal the case's; the wording passes when every run of every case passes on both models. A change to the description or to the `general` roster runs it; every new miss becomes a case of its lot.
+`SCHEDULE_TASK_TOOL` lives in `core/schedule.py`, and `tools/probe_schedule.py` sends it with the persona, the system prompt and `TURN_TOOLS` as a turn does, to `general`'s first two models, 3 runs a case. `--tool-file PATH` sends a candidate instead: a JSON object of the same shape. Each run is a whole turn, every round answered by the real reminder code on a scratch database; a case with expected arguments passes on one `schedule_task` call over the whole turn whose arguments, `text` aside, equal them; the two cases of a short series pass on exactly one `schedule_task` call, which stores one reminder; the two cases of a 10-minute interval pass when no series is stored at another interval, none has an end date, and the reply tells the user. The wording passes when every run of every case passes on both models. A change to the description or to the `general` roster runs it; every new miss becomes a case of its lot.
 
 ```
-~/.venvs/tabris/bin/python -m tools.probe_schedule [--tool-file PATH] [--pause SECONDS]
+~/.venvs/tabris/bin/python -m tools.probe_schedule [--tool-file PATH] [--pause SECONDS] [--model provider:model ...]
 ```

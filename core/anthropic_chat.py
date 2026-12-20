@@ -62,6 +62,7 @@ class AnthropicChat:
     def create(
         self, *, model: str, messages: list[dict], tools: list | None = None,
         tool_choice: str | dict | None = None, temperature: float | None = None, timeout: float | None = None,
+        effort: str | None = None,
     ) -> ChatCompletion:
         """Create one OpenAI-shaped completion through Anthropic's Messages API."""
         with self._lock:
@@ -78,6 +79,8 @@ class AnthropicChat:
                 arguments["tool_choice"] = _tool_choice(tool_choice)
         if timeout is not None:
             arguments["timeout"] = timeout
+        if effort is not None:
+            arguments["output_config"] = {"effort": effort}
         choice = arguments.get("tool_choice", {})
         forced = choice.get("type") in {"any", "tool"}
         fallback = False

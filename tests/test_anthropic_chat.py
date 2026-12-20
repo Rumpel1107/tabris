@@ -285,6 +285,15 @@ def _forced(chat, model=MODEL, choice=conversation.FORCED_SEARCH):
 
 
 @pytest.mark.parametrize("query", QUERIES)
+def test_a_forced_choice_retried_with_auto_keeps_the_links_effort(query):
+    chat, requests = _chat([REFUSED, _tool_reply(query)])
+    chat.create(model=MODEL, messages=[USER], tools=[conversation.WEB_SEARCH_TOOL],
+                tool_choice=conversation.FORCED_SEARCH, effort="medium")
+    assert [body["tool_choice"] for _, body in requests] == [{"type": "tool", "name": "web_search"}, {"type": "auto"}]
+    assert [body["output_config"] for _, body in requests] == [{"effort": "medium"}] * 2
+
+
+@pytest.mark.parametrize("query", QUERIES)
 def test_a_forced_choice_refused_by_a_model_is_retried_with_auto_and_remembered_for_that_model(caplog, query):
     chat, requests = _chat([REFUSED, _tool_reply(query)])
     with caplog.at_level("WARNING", logger="core.anthropic_chat"):

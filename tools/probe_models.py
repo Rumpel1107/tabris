@@ -209,15 +209,15 @@ def call_forced(
     return time.monotonic() - started, (calls[0].function.name if calls else None)
 
 
-def _client(provider: str):
+def _client(provider: str, timeout: float = 90):
     settings = PROVIDER_CONFIG[provider]
     if settings.get("api") == "anthropic":
-        return AnthropicChat(api_key=settings["api_key"] or "missing", timeout=90,
+        return AnthropicChat(api_key=settings["api_key"] or "missing", timeout=timeout,
                              transport=DeadlineTransport(), retry_forced_choice=False)
     return OpenAI(
         base_url=settings["base_url"],
         api_key=settings["api_key"] or "missing",
-        timeout=90,
+        timeout=timeout,
         max_retries=0,
     )
 

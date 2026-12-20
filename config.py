@@ -38,6 +38,8 @@ AGENT_ROLES = {
 
 DIRECT_PROVIDERS = ("deepseek", "groq", "gemini", "anthropic")
 TRANSCRIBE_SERVED_BY = ("groq",)
+EFFORT_SERVED_BY = ("anthropic",)
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 # Item 60's trials measured cost and latency with the cheapest whole endpoint first.
 OPENROUTER_PREFERENCES = {
@@ -62,7 +64,7 @@ def model_link(model_id: str) -> dict | None:
 
 
 def read_models(path: str, roles: Iterable[str]) -> dict[str, list[dict]]:
-    """Read and validate model chains from a TOML file."""
+    """Read and validate model chains, and the effort some links are asked for, from a TOML file."""
     try:
         with open(path, "rb") as file:
             data = tomllib.load(file)
@@ -82,8 +84,8 @@ def read_models(path: str, roles: Iterable[str]) -> dict[str, list[dict]]:
     raw_models = {}
     for name in names:
         table = data[name]
-        if (not isinstance(table, dict) or set(table) != {"models"}
-                or not isinstance(table.get("models"), list) or not table["models"]
+        if (not isinstance(table, dict) or "models" not in table or not set(table) <= {"models", "effort"}
+                or not isinstance(table["models"], list) or not table["models"]
                 or any(not isinstance(model, str) or not model for model in table["models"])):
             raise ModelsFileError(f"{path}: '{name}' must hold only a non-empty list 'models' of model ids")
         raw_models[name] = table["models"]
@@ -96,6 +98,22 @@ def read_models(path: str, roles: Iterable[str]) -> dict[str, list[dict]]:
             if link is None:
                 raise ModelsFileError(f"{path}: '{model}' names no known provider")
             models[name].append(link)
+    for name in names:
+        if "effort" not in data[name]:
+            continue
+        efforts = data[name]["effort"]
+        if (not isinstance(efforts, dict) or not efforts
+                or any(not isinstance(key, str) or not isinstance(value, str) for key, value in efforts.items())):
+            raise ModelsFileError(f"{path}: '{name}' effort must map model ids to effort names")
+        for model, value in efforts.items():
+            if model not in raw_models[name]:
+                raise ModelsFileError(f"{path}: '{name}' effort names '{model}', which is not one of its models")
+            link = models[name][raw_models[name].index(model)]
+            if link["provider"] not in EFFORT_SERVED_BY:
+                raise ModelsFileError(f"{path}: '{model}' names no provider that takes an effort")
+            if value not in EFFORTS:
+                raise ModelsFileError(f"{path}: '{value}' is not an effort: {', '.join(EFFORTS)}")
+            link["effort"] = value
     for model, link in zip(raw_models["transcribe"], models["transcribe"]):
         if link["provider"] not in TRANSCRIBE_SERVED_BY:
             raise ModelsFileError(f"{path}: '{model}' names no transcription provider")

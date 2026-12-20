@@ -1,6 +1,7 @@
-# The models each role calls, in the order tried; temperatures, timeouts and descriptions are in config.py.
+# Each role's models, in order tried, and any effort a model is asked for; temperatures, timeouts and descriptions are in config.py.
 [general]
-models = ["deepseek:deepseek-chat", "tencent/hy4-flash", "z-ai/glm-5.3"]
+models = ["anthropic:claude-sonnet-5-5", "deepseek:deepseek-chat", "tencent/hy4-flash", "z-ai/glm-5.3"]
+effort = { "anthropic:claude-sonnet-5-5" = "medium" }
 
 [code]
 models = ["openai/gpt-6-luna", "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3", "deepseek:deepseek-chat"]

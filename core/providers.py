@@ -66,11 +66,11 @@ def _get_client(provider):
         )
     return _clients[provider]
 
-def _call_provider(provider, model, messages, tools=None, temperature=None, timeout=None, tool_choice=None):
+def _call_provider(provider, model, messages, tools=None, temperature=None, timeout=None, tool_choice=None, effort=None):
     arguments = {"model": model, "messages": messages, "tools": tools}
     arguments.update({
         key: value for key, value in {
-            "temperature": temperature, "timeout": timeout, "tool_choice": tool_choice,
+            "temperature": temperature, "timeout": timeout, "tool_choice": tool_choice, "effort": effort,
         }.items() if value is not None
     })
     if preferences := extra_body(provider):
@@ -96,6 +96,7 @@ def chat(role, messages, tools=None, tool_choice=None):
         try:
             return _call_provider(
                 provider, model, messages, tools=tools, temperature=temperature, timeout=timeout, tool_choice=tool_choice,
+                effort=attempt.get("effort"),
             )
         except Exception as e:
             last_error = e

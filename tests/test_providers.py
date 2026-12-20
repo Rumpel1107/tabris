@@ -275,6 +275,7 @@ def test_a_claude_turn_without_tools_returns_the_text_and_sends_no_temperature(m
     [(host, body)] = requests
     assert (host, body["model"], body["max_tokens"]) == ("api.anthropic.com", "claude-haiku-5-5", 8192)
     assert "temperature" not in body and body["messages"] == [{"role": "user", "content": question}]
+    assert "output_config" not in body
 
 
 def test_temperature_is_dropped_by_claude_and_kept_for_the_next_provider(mocked_chain):
@@ -283,6 +284,17 @@ def test_temperature_is_dropped_by_claude_and_kept_for_the_next_provider(mocked_
     assert answer.content == "hello"
     assert "temperature" not in requests[0][1]
     assert requests[1][1]["temperature"] == 0.7
+
+
+@pytest.mark.parametrize("text", ["¿qué tiempo hace hoy?", "what's the weather today?"])
+def test_a_links_effort_reaches_claude_as_output_config_and_never_the_next_provider(mocked_chain, text):
+    links = [{"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium"},
+             config.model_link("deepseek:model-b")]
+    requests = mocked_chain(links, message_host_failing="api.anthropic.com")
+    answer = providers.chat("general", [{"role": "user", "content": text}])
+    assert answer.content == "hello"
+    assert requests[0][1]["output_config"] == {"effort": "medium"}
+    assert "output_config" not in requests[1][1] and "effort" not in requests[1][1]
 
 
 @pytest.mark.parametrize("row", [

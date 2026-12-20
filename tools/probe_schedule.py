@@ -1,18 +1,22 @@
-import argparse, json, os, sys, time
+import argparse, json, os, sys, tempfile, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import config
-from core.conversation import TURN_TOOLS
+from core.conversation import TURN_TOOLS, _execute_tool_call
+from core.db import create_user, get_active_tasks, init_db
 from core.prompt import build_system_prompt, load_persona, stamp_time
-from core.schedule import DAY_NAMES, SCHEDULE_TASK_TOOL
+from core.schedule import DAY_NAMES, MIN_INTERVAL_MINUTES, SCHEDULE_TASK_TOOL, cancel_task, list_tasks, schedule_reminder
+from core.session import Session
 from tools.probe_models import _client, _create, classify_error
 from tools.probe_recall import _arguments, describe
 
 TIMEZONE = "America/Lima"
 NOW = datetime(2026, 12, 16, 13, 0, tzinfo=ZoneInfo("UTC"))
 CASE_NOW = datetime(2026, 12, 16, 7, 0, tzinfo=ZoneInfo(TIMEZONE))
+NIGHT_NOW = datetime(2026, 12, 16, 0, 5, tzinfo=ZoneInfo(TIMEZONE))
+PROBE_TIMEOUT = 120
 NAMES = {"es": "Valeria", "en": "Tom"}
 LOCATION = "Lima"
 RUNS = 3
@@ -26,6 +30,10 @@ CASES = [
     {"text": "remind me to drink water every 45 minutes from 9 to 20 on weekdays for 2 weeks", "language": "en", "expected": _FIRST_EXPECTED},
     {"text": "recuérdame tomar la pastilla todos los días a las 8 durante 10 días", "language": "es", "expected": _EVERY_DAY_EXPECTED, "now": CASE_NOW},
     {"text": "remind me to take the pill every day at 8 for 10 days", "language": "en", "expected": _EVERY_DAY_EXPECTED, "now": CASE_NOW},
+    {"text": "tomar agua cada 15 minutos desde las 00:15, 3 veces", "language": "es", "once": True, "now": NIGHT_NOW},
+    {"text": "drink water every 15 minutes from 00:15, 3 times", "language": "en", "once": True, "now": NIGHT_NOW},
+    {"text": "revisar el reloj cada 10 minutos, 6 veces desde las 00:30", "language": "es", "refused_minutes": 10, "now": NIGHT_NOW},
+    {"text": "check the clock every 10 minutes, 6 times from 00:30", "language": "en", "refused_minutes": 10, "now": NIGHT_NOW},
 ]
 
 
@@ -68,8 +76,17 @@ def turn_payload(case: dict, persona: str) -> list[dict]:
     return [{"role": "system", "content": system}, {"role": "user", "content": stamp_time(case["text"], now, TIMEZONE)}]
 
 
-def judge(case: dict, calls: list) -> bool:
+def judge(case: dict, calls: list, tasks=(), reply="") -> bool:
     """Check that exactly one reminder call carries the case's expected arguments."""
+    if "once" in case:
+        try:
+            return (sum(call.function.name == "schedule_task" for call in calls) == 1 and len(tasks) == 1)
+        except (AttributeError, TypeError):
+            return False
+    if "refused_minutes" in case:
+        minutes = case["refused_minutes"]
+        return (all(task.get("every_minutes") in (None, minutes) and task.get("until_date") is None for task in tasks)
+                and str(minutes) in reply and str(MIN_INTERVAL_MINUTES) in reply)
     try:
         reminders = [call for call in calls if call.function.name == "schedule_task"]
         if len(reminders) != 1:
@@ -92,6 +109,54 @@ def judge(case: dict, calls: list) -> bool:
     return True
 
 
+def _run_turn(client, provider: str, model: str, case: dict, persona: str, tool: dict | None,
+              temperature: float | None, effort: str | None = None) -> tuple[list, list[dict], str, list[float], tuple[int, int, int], Exception | None, bool]:
+    """Run one case to a final reply on a fresh scratch database."""
+    now = case.get("now", NOW)
+    with tempfile.TemporaryDirectory() as directory:
+        scratch = str(Path(directory) / "probe.db")
+        init_db(scratch)
+        language = case["language"]
+        user_id = create_user(scratch, NAMES[language], language, LOCATION, TIMEZONE)
+        session = Session(user_id=user_id, language=language, channel="probe", key="probe")
+        confirmations, calls, durations = {}, [], []
+        executors = {
+            "schedule_task": lambda text, when, days=None, until=None, times=None, every_minutes=None, window_end=None, for_days=None: schedule_reminder(
+                scratch, session, TIMEZONE, confirmations, text, when, days, until, times,
+                every_minutes=every_minutes, window_end=window_end, for_days=for_days, now=now),
+            "list_tasks": lambda: list_tasks(scratch, user_id, TIMEZONE, now),
+            "cancel_task": lambda task_id: cancel_task(scratch, user_id, task_id, now),
+        }
+        tools, messages = turn_tools(tool), turn_payload(case, persona)
+        tokens_in = tokens_out = cached = 0
+        try:
+            for _ in range(config.MAX_TOOL_ROUNDS):
+                started = time.monotonic()
+                arguments = {"model": model, "messages": list(messages), "tools": tools, "temperature": temperature}
+                if effort is not None:
+                    arguments["effort"] = effort
+                response = _create(client, provider, **arguments)
+                durations.append(time.monotonic() - started)
+                usage = response.usage
+                if usage:
+                    tokens_in += usage.prompt_tokens or 0
+                    tokens_out += usage.completion_tokens or 0
+                    details = getattr(usage, "prompt_tokens_details", None)
+                    cached_tokens = getattr(details, "cached_tokens", None)
+                    cached += cached_tokens if cached_tokens is not None else getattr(usage, "prompt_cache_hit_tokens", 0) or 0
+                message = response.choices[0].message
+                if not message.tool_calls:
+                    return calls, get_active_tasks(scratch, user_id), message.content or "", durations, (tokens_in, tokens_out, cached), None, False
+                messages.append({"role": "assistant", "content": message.content, "tool_calls": message.tool_calls})
+                for call in message.tool_calls:
+                    calls.append(call)
+                    result, _ = _execute_tool_call(call, executors, tools)
+                    messages.append(result)
+        except Exception as error:
+            return calls, [], "", durations, (tokens_in, tokens_out, cached), error, False
+        return calls, get_active_tasks(scratch, user_id), "", durations, (tokens_in, tokens_out, cached), None, True
+
+
 def links() -> list[dict]:
     """Return the first two models in the general role's configured order."""
     return config.AGENT_ROLES["general"]["providers"][:2]
@@ -102,12 +167,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Probe reminder tool calls on fixed, turn-shaped cases.")
     parser.add_argument("--tool-file", help="Candidate schedule_task tool definition in JSON")
     parser.add_argument("--pause", type=float, default=0, help="Seconds to wait before each call")
+    parser.add_argument("--model", action="append", dest="models",
+                        help="provider:model as in models.toml; repeat for each model (default: general's first two)")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run each reminder case three times on the first two general models."""
+    """Run each reminder case three times on the selected models."""
     args = build_parser().parse_args(argv)
+    selected = [config.model_link(spec) for spec in args.models] if args.models else links()
+    if args.models:
+        for spec, link in zip(args.models, selected):
+            if link is None:
+                print(f"model: {spec} is not provider:model of a known provider", file=sys.stderr)
+                return 2
     tool = None
     if args.tool_file is not None:
         try:
@@ -118,34 +191,40 @@ def main(argv: list[str] | None = None) -> int:
     persona = load_persona()
     role = config.AGENT_ROLES["general"]
     all_passed = True
-    for link in links():
+    for link in selected:
         provider, model = link["provider"], link["model"]
-        client = _client(provider)
+        client = _client(provider, timeout=PROBE_TIMEOUT)
         print(f"{provider}:{model} — {args.tool_file if args.tool_file is not None else 'current'}")
-        tokens_in = tokens_out = 0
+        tokens_in = tokens_out = cached = 0
+        slowest = None
         link_passed = True
         for index, case in enumerate(CASES, 1):
             passed, failures = 0, []
             for _ in range(RUNS):
                 time.sleep(args.pause)
-                try:
-                    response = _create(client, provider, model=model, messages=turn_payload(case, persona),
-                                       tools=turn_tools(tool), temperature=role.get("temperature"))
-                except Exception as error:
+                calls, tasks, reply, durations, usage, error, exhausted = _run_turn(
+                    client, provider, model, case, persona, tool, role.get("temperature"), link.get("effort"))
+                tokens_in += usage[0]
+                tokens_out += usage[1]
+                cached += usage[2]
+                if error is not None:
                     failures.append(f"  error [{index}/{case['language']}] {classify_error(error)}")
                     continue
-                if response.usage:
-                    tokens_in += response.usage.prompt_tokens or 0
-                    tokens_out += response.usage.completion_tokens or 0
-                calls = response.choices[0].message.tool_calls or []
-                if judge(case, calls):
+                if exhausted:
+                    failures.append(f"  miss [{index}/{case['language']}] → kept calling tools after {config.MAX_TOOL_ROUNDS} rounds")
+                elif judge(case, calls, tasks, reply):
                     passed += 1
+                    slowest = max([slowest or 0, *durations])
                 else:
-                    failures.append(f"  miss [{index}/{case['language']}] → {describe(calls)}")
+                    detail = describe(calls, reply)
+                    if calls and reply:
+                        detail += f" · {describe([], reply)}"
+                    failures.append(f"  miss [{index}/{case['language']}] → {detail}")
             print(f"  [{index}/{case['language']}] {passed}/{RUNS}")
             for failure in failures: print(failure)
             link_passed = link_passed and passed == RUNS
-        print(f"tokens: {tokens_in} in, {tokens_out} out")
+        print(f"tokens: {tokens_in} in, {tokens_out} out, {cached} cache reads")
+        print(f"slowest passing call: {slowest:.1f} s" if slowest is not None else "slowest passing call: none")
         print(f"passes: {'yes' if link_passed else 'no'}")
         all_passed = all_passed and link_passed
     return 0 if all_passed else 1

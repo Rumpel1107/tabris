@@ -2,6 +2,11 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió en lo que ve o hace quien usa Tabris, en sus palabras, sin nada interno ni ids de defectos. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
+## [Unreleased]
+
+### Cambiado
+- Durante una prueba, Claude (Sonnet 5.5) responde las conversaciones cotidianas, y DeepSeek responde cuando Claude no puede.
+
 ## [v0.4.0] — 2026-12-16
 
 ### Agregado
