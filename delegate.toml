@@ -15,7 +15,7 @@ host = ["~/.venvs/tabris"]
 # In the box: the suite mocks every model and search, and needs no key and no network (CONTRIBUTING.md, Testing).
 name = "tests"
 folder = "."
-command = "~/.venvs/tabris/bin/python -m pytest tests -q -p no:cacheprovider --junitxml=junit-report.xml"
+command = "~/.venvs/tabris/bin/python -m pytest tests -q -p no:cacheprovider --continue-on-collection-errors --junitxml=junit-report.xml"
 report = "junit-report.xml"
 tests = "tests"
 test_files = ["tests/test_*.py"]

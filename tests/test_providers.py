@@ -221,9 +221,10 @@ def test_a_role_with_no_provider_is_an_error_and_not_an_empty_reply(mock_get_cli
 @pytest.fixture
 def mocked_chain(monkeypatch):
     """Pin `general` to the given links, with every provider's call crossing a recording transport."""
-    def pin(links, message_host_failing=None):
+    def pin(links, message_host_failing=None, anthropic_reply=None, headers=None):
         requests = []
-        handler = mock_chat.recorder(requests, failing_host=message_host_failing)
+        handler = mock_chat.recorder(requests, failing_host=message_host_failing, anthropic_reply=anthropic_reply,
+                                     headers=headers)
         monkeypatch.setattr(providers, "_clients", {})
         monkeypatch.setattr(providers, "DeadlineTransport", lambda: httpx.MockTransport(handler))
         for link in links:
@@ -260,6 +261,62 @@ def test_guard_a_direct_provider_call_carries_no_provider_preferences(mocked_cha
     [(host, body)] = requests
     assert host == urlparse(providers.PROVIDER_CONFIG[provider]["base_url"]).hostname
     assert "provider" not in body
+
+
+CHAIN = [config.model_link("anthropic:claude-haiku-5-5"), config.model_link("deepseek:model-b")]
+
+
+@pytest.mark.parametrize("reply, question", [("Hola, Lena", "¿qué tal?"), ("Hi, Lena", "how are you?")])
+def test_a_claude_turn_without_tools_returns_the_text_and_sends_no_temperature(mocked_chain, reply, question):
+    requests = mocked_chain(CHAIN[:1], anthropic_reply=(200, mock_chat.anthropic_message(reply)))
+    answer = providers.chat("general", [{"role": "system", "content": "Eres Tabris."},
+                                        {"role": "user", "content": question}])
+    assert (answer.content, answer.tool_calls) == (reply, None)
+    [(host, body)] = requests
+    assert (host, body["model"], body["max_tokens"]) == ("api.anthropic.com", "claude-haiku-5-5", 8192)
+    assert "temperature" not in body and body["messages"] == [{"role": "user", "content": question}]
+
+
+def test_temperature_is_dropped_by_claude_and_kept_for_the_next_provider(mocked_chain):
+    requests = mocked_chain(CHAIN, message_host_failing="api.anthropic.com")
+    answer = providers.chat("general", [{"role": "user", "content": "what's on my calendar tomorrow?"}])
+    assert answer.content == "hello"
+    assert "temperature" not in requests[0][1]
+    assert requests[1][1]["temperature"] == 0.7
+
+
+@pytest.mark.parametrize("row", [
+    {"stop_reason": "refusal", "text": "No puedo ayudar con eso"},
+    {"stop_reason": "refusal", "text": "I can't help with that"},
+    {"content": []},
+    {"text": " \n "},
+    {"content": [{"type": "thinking", "thinking": "hmm", "signature": "s"}]},
+])
+def test_a_claude_reply_with_nothing_to_show_falls_through_to_the_next_provider(mocked_chain, caplog, row):
+    reply = (200, mock_chat.anthropic_message(**row))
+    mocked_chain(CHAIN, anthropic_reply=reply)
+    with caplog.at_level("WARNING", logger="core.providers"):
+        answer = providers.chat("general", [{"role": "user", "content": "hola"}])
+    assert answer.content == "hello"
+    assert "anthropic" in caplog.text and "answered with no text and no tool call" in caplog.text
+    assert ("finish reason content_filter" in caplog.text) == (row.get("stop_reason") == "refusal")
+
+
+def test_a_refusal_from_the_only_claude_link_is_an_empty_reply(mocked_chain):
+    mocked_chain(CHAIN[:1], anthropic_reply=(200, mock_chat.anthropic_message("I can't", stop_reason="refusal")))
+    with pytest.raises(providers.EmptyReply):
+        providers.chat("general", [{"role": "user", "content": "hola"}])
+
+
+@pytest.mark.parametrize("question", ["¿qué ves?", "what do you see?"])
+def test_a_key_claude_refuses_is_logged_with_its_status_and_reason_but_never_the_key(mocked_chain, caplog, question):
+    body = {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}
+    mocked_chain(CHAIN, anthropic_reply=(401, body))
+    with caplog.at_level("WARNING", logger="core.providers"):
+        answer = providers.chat("general", [{"role": "user", "content": question}])
+    assert answer.content == "hello"
+    assert all(word in caplog.text for word in ("anthropic", "401", "invalid x-api-key"))
+    assert "test-key" not in caplog.text
 
 
 if __name__ == "__main__":

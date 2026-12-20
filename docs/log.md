@@ -89,6 +89,10 @@
 | 2026-06 | Zero local-model dependency (the pivot away from Ollama) |
 | Before 2026-06-24 | Memory becomes a real database |
 
+## 2026-12-20 — Aligned with the method
+
+Up to f2a7115, 2 rule commits read. A round that starts refuses a busy project: the method's tool, nothing to change here. A round plants its own faults only on `[mutation] files`, which Tabris lacks having no screens (`delegate.toml`): its rounds keep the architect's one break by hand per new test.
+
 ## 2026-12-16 — Aligned with the method
 
 Up to 5ab064d, 2 rule commits read. The red check in the light lane: `CONTRIBUTING.md` already names that lane, nothing to change. Pages-only deploy: for a static site, not Tabris.

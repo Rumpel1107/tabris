@@ -1,3 +1,4 @@
+import httpx
 import os
 import pytest
 import struct
@@ -6,8 +7,12 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+import anthropic
+
+from core.anthropic_chat import AnthropicChat
 from core.providers import PROVIDER_CONFIG
 from tests import mock_chat
+from tests.test_anthropic_chat import REFUSED, _tool_reply
 from tools import probe_models
 
 
@@ -60,7 +65,40 @@ def test_a_catalog_that_does_not_state_modalities_says_so_instead_of_guessing():
 
 def test_every_configured_provider_is_probeable_without_a_second_list():
     for name, settings in PROVIDER_CONFIG.items():
-        assert probe_models.catalog_url(name).startswith(settings["base_url"].rstrip("/"))
+        if "api" not in settings:
+            assert probe_models.catalog_url(name).startswith(settings["base_url"].rstrip("/"))
+    parser = probe_models.build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["list", "anthropic"])
+    assert parser.parse_args(["probe", "anthropic", "claude-haiku-5-5"]).provider == "anthropic"
+
+
+def test_a_probe_reaches_claude_through_the_wrapper_with_no_temperature_and_no_extra_body(monkeypatch):
+    requests = []
+    monkeypatch.setitem(PROVIDER_CONFIG["anthropic"], "api_key", "test-key")
+    monkeypatch.setattr(probe_models, "DeadlineTransport", lambda: httpx.MockTransport(mock_chat.recorder(requests)))
+    client = probe_models._client("anthropic")
+    _, text = probe_models.call_model(client, "anthropic", "claude-haiku-5-5", [{"role": "user", "content": "¿qué hora es?"}])
+    assert text == "hola"
+    assert "temperature" not in requests[0][1] and "extra_body" not in requests[0][1]
+
+
+@pytest.mark.parametrize("query", ["clima en Málaga", "weather in Málaga"])
+def test_the_probe_sees_claude_refuse_a_forced_choice_that_production_retries(monkeypatch, query):
+    user = [{"role": "user", "content": query}]
+    monkeypatch.setitem(PROVIDER_CONFIG["anthropic"], "api_key", "test-key")
+    replies = [REFUSED, _tool_reply(query)]
+    probed, produced = [], []
+    monkeypatch.setattr(probe_models, "DeadlineTransport", lambda: httpx.MockTransport(
+        mock_chat.recorder(probed, anthropic_reply=replies)))
+    with pytest.raises(anthropic.BadRequestError) as refusal:
+        probe_models.call_forced(probe_models._client("anthropic"), "anthropic", "claude-sonnet-5-5", user)
+    assert len(probed) == 1
+    assert probe_models.classify_error(refusal.value) == "400"
+    production = AnthropicChat(api_key="test-key", timeout=15, transport=httpx.MockTransport(
+        mock_chat.recorder(produced, anthropic_reply=replies)))
+    _, called = probe_models.call_forced(production, "anthropic", "claude-sonnet-5-5", user)
+    assert (len(produced), called) == (2, "web_search")
 
 
 @pytest.mark.parametrize("message, expected", [

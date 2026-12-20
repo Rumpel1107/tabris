@@ -12,6 +12,8 @@ import zlib
 
 from core.conversation import FORCED_SEARCH, WEB_SEARCH_TOOL
 from core.providers import PROVIDER_CONFIG, extra_body
+from core.anthropic_chat import AnthropicChat
+from core.deadline import DeadlineTransport
 from openai import OpenAI
 
 logger = logging.getLogger(__name__)
@@ -209,6 +211,9 @@ def call_forced(
 
 def _client(provider: str):
     settings = PROVIDER_CONFIG[provider]
+    if settings.get("api") == "anthropic":
+        return AnthropicChat(api_key=settings["api_key"] or "missing", timeout=90,
+                             transport=DeadlineTransport(), retry_forced_choice=False)
     return OpenAI(
         base_url=settings["base_url"],
         api_key=settings["api_key"] or "missing",
@@ -224,7 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     listing = commands.add_parser("list", help="Enumerate the models a provider offers right now.")
-    listing.add_argument("provider", choices=sorted(PROVIDER_CONFIG))
+    listing.add_argument("provider", choices=sorted(name for name, settings in PROVIDER_CONFIG.items() if "api" not in settings))
     listing.add_argument("--images-only", action="store_true", help="Only models the catalog says accept images")
 
     probing = commands.add_parser("probe", help="Call models with a turn-shaped payload and report what happened.")

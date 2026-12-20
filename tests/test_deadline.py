@@ -188,3 +188,17 @@ def test_a_provider_call_held_open_fails_as_the_timeout_the_fallback_chain_handl
     with pytest.raises(openai.APITimeoutError):
         providers._call_provider("deepseek", "deepseek-chat", [{"role": "user", "content": "hola"}], timeout=1)
     assert time.monotonic() - started < 1.5
+
+
+def test_a_claude_call_held_open_fails_at_the_roles_timeout_and_not_the_clients(local_server, monkeypatch):
+    import anthropic
+    from core import anthropic_chat
+    url = local_server(trickle)
+    monkeypatch.setattr(anthropic_chat, "BASE_URL", url)
+    monkeypatch.setitem(providers.PROVIDER_CONFIG["anthropic"], "api_key", "test-key")
+    monkeypatch.setattr(providers, "_clients", {})
+    providers._get_client("anthropic")._client.messages   # the SDK imports these on first use, once a process: not the call
+    started = time.monotonic()
+    with pytest.raises(anthropic.APITimeoutError):
+        providers._call_provider("anthropic", "claude-haiku-5-5", [{"role": "user", "content": "hola"}], timeout=1)
+    assert time.monotonic() - started < 1.5

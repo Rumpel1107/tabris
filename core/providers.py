@@ -3,6 +3,7 @@ import logging
 from dataclasses import dataclass
 from openai import DefaultHttpxClient, OpenAI
 
+from core.anthropic_chat import AnthropicChat
 from core.deadline import DeadlineTransport
 
 
@@ -35,6 +36,7 @@ PROVIDER_CONFIG = {
         "base_url": "https://openrouter.ai/api/v1",
         "api_key": config.OPENROUTER_API_KEY,
     },
+    "anthropic": {"api": "anthropic", "api_key": config.ANTHROPIC_API_KEY},
 }
 
 
@@ -48,6 +50,13 @@ _clients = {}
 def _get_client(provider):
     if provider not in _clients:
         settings = PROVIDER_CONFIG[provider]
+        if settings.get("api") == "anthropic":
+            _clients[provider] = AnthropicChat(
+                api_key=settings["api_key"],
+                timeout=config.PROVIDER_TIMEOUT,
+                transport=DeadlineTransport(),
+            )
+            return _clients[provider]
         _clients[provider] = OpenAI(
             base_url=settings["base_url"],
             api_key=settings["api_key"],

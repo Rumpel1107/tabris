@@ -36,7 +36,7 @@ AGENT_ROLES = {
     },
 }
 
-DIRECT_PROVIDERS = ("deepseek", "groq", "gemini")
+DIRECT_PROVIDERS = ("deepseek", "groq", "gemini", "anthropic")
 TRANSCRIBE_SERVED_BY = ("groq",)
 
 # Item 60's trials measured cost and latency with the cheapest whole endpoint first.
@@ -187,6 +187,7 @@ DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
 
