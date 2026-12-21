@@ -7,7 +7,7 @@ import config
 from core.conversation import TURN_TOOLS, _execute_tool_call
 from core.db import create_user, get_active_tasks, init_db
 from core.prompt import build_system_prompt, load_persona, stamp_time
-from core.schedule import DAY_NAMES, MIN_INTERVAL_MINUTES, SCHEDULE_TASK_TOOL, cancel_task, list_tasks, schedule_reminder
+from core.schedule import DAY_NAMES, SCHEDULE_TASK_TOOL, cancel_task, list_tasks, schedule_reminder
 from core.session import Session
 from tools.probe_models import _client, _create, classify_error
 from tools.probe_recall import _arguments, describe
@@ -16,6 +16,7 @@ TIMEZONE = "America/Lima"
 NOW = datetime(2026, 12, 16, 13, 0, tzinfo=ZoneInfo("UTC"))
 CASE_NOW = datetime(2026, 12, 16, 7, 0, tzinfo=ZoneInfo(TIMEZONE))
 NIGHT_NOW = datetime(2026, 12, 16, 0, 5, tzinfo=ZoneInfo(TIMEZONE))
+SUNDAY_NOW = datetime(2026, 12, 20, 8, 0, tzinfo=ZoneInfo(TIMEZONE))
 PROBE_TIMEOUT = 120
 NAMES = {"es": "Valeria", "en": "Tom"}
 LOCATION = "Lima"
@@ -30,10 +31,16 @@ CASES = [
     {"text": "remind me to drink water every 45 minutes from 9 to 20 on weekdays for 2 weeks", "language": "en", "expected": _FIRST_EXPECTED},
     {"text": "recuérdame tomar la pastilla todos los días a las 8 durante 10 días", "language": "es", "expected": _EVERY_DAY_EXPECTED, "now": CASE_NOW},
     {"text": "remind me to take the pill every day at 8 for 10 days", "language": "en", "expected": _EVERY_DAY_EXPECTED, "now": CASE_NOW},
-    {"text": "tomar agua cada 15 minutos desde las 00:15, 3 veces", "language": "es", "once": True, "now": NIGHT_NOW},
-    {"text": "drink water every 15 minutes from 00:15, 3 times", "language": "en", "once": True, "now": NIGHT_NOW},
-    {"text": "revisar el reloj cada 10 minutos, 6 veces desde las 00:30", "language": "es", "refused_minutes": 10, "now": NIGHT_NOW},
-    {"text": "check the clock every 10 minutes, 6 times from 00:30", "language": "en", "refused_minutes": 10, "now": NIGHT_NOW},
+    {"text": "tomar agua cada 15 minutos desde las 00:15, 3 veces", "language": "es", "expected": {"when": "2026-12-16 00:15", "days": ["wed"], "every_minutes": 15, "times": 3}, "now": NIGHT_NOW, "stored": True},
+    {"text": "drink water every 15 minutes from 00:15, 3 times", "language": "en", "expected": {"when": "2026-12-16 00:15", "days": ["wed"], "every_minutes": 15, "times": 3}, "now": NIGHT_NOW, "stored": True},
+    {"text": "revisar el reloj cada 10 minutos, 6 veces desde las 00:30", "language": "es", "expected": {"when": "2026-12-16 00:30", "days": ["wed"], "every_minutes": 10, "times": 6}, "now": NIGHT_NOW, "stored": True},
+    {"text": "check the clock every 10 minutes, 6 times from 00:30", "language": "en", "expected": {"when": "2026-12-16 00:30", "days": ["wed"], "every_minutes": 10, "times": 6}, "now": NIGHT_NOW, "stored": True},
+    {"text": "recuérdame estirar cada 5 minutos, 6 veces, desde las 10:00", "language": "es", "expected": {"when": "2026-12-20 10:00", "days": ["sun"], "every_minutes": 5, "times": 6}, "now": SUNDAY_NOW, "stored": True},
+    {"text": "remind me to stretch every 5 minutes, 6 times, from 10:00", "language": "en", "expected": {"when": "2026-12-20 10:00", "days": ["sun"], "every_minutes": 5, "times": 6}, "now": SUNDAY_NOW, "stored": True},
+    {"text": "recuérdame revisar el horno cada minuto, 3 veces, desde las 10:00", "language": "es", "expected": {"when": "2026-12-20 10:00", "days": ["sun"], "every_minutes": 1, "times": 3}, "now": SUNDAY_NOW, "stored": True},
+    {"text": "remind me to check the oven every minute, 3 times, from 10:00", "language": "en", "expected": {"when": "2026-12-20 10:00", "days": ["sun"], "every_minutes": 1, "times": 3}, "now": SUNDAY_NOW, "stored": True},
+    {"text": "recuérdame revolver la sopa cada 2 minutos, 3 veces, desde las 12:30", "language": "es", "expected": {"when": "2026-12-20 12:30", "days": ["sun"], "every_minutes": 2, "times": 3}, "now": SUNDAY_NOW, "stored": True},
+    {"text": "remind me to stir the soup every 2 minutes, 3 times, from 12:30", "language": "en", "expected": {"when": "2026-12-20 12:30", "days": ["sun"], "every_minutes": 2, "times": 3}, "now": SUNDAY_NOW, "stored": True},
 ]
 
 
@@ -77,21 +84,15 @@ def turn_payload(case: dict, persona: str) -> list[dict]:
 
 
 def judge(case: dict, calls: list, tasks=(), reply="") -> bool:
-    """Check that exactly one reminder call carries the case's expected arguments."""
-    if "once" in case:
-        try:
-            return (sum(call.function.name == "schedule_task" for call in calls) == 1 and len(tasks) == 1)
-        except (AttributeError, TypeError):
-            return False
-    if "refused_minutes" in case:
-        minutes = case["refused_minutes"]
-        return (all(task.get("every_minutes") in (None, minutes) and task.get("until_date") is None for task in tasks)
-                and str(minutes) in reply and str(MIN_INTERVAL_MINUTES) in reply)
+    """Check one call's arguments and any required stored series."""
     try:
-        reminders = [call for call in calls if call.function.name == "schedule_task"]
-        if len(reminders) != 1:
-            return False
-        arguments = _arguments(reminders[0])
+        call = next(call for call in calls if call.function.name == "schedule_task")
+    except (AttributeError, StopIteration, TypeError, ValueError):
+        return False
+    if sum(getattr(getattr(item, "function", None), "name", None) == "schedule_task" for item in calls) != 1:
+        return False
+    try:
+        arguments = _arguments(call)
     except (AttributeError, TypeError, ValueError):
         return False
     if not isinstance(arguments, dict):
@@ -106,6 +107,8 @@ def judge(case: dict, calls: list, tasks=(), reply="") -> bool:
         elif key == "when":
             if not isinstance(got, str) or got.strip() != wanted: return False
         elif type(got) is not type(wanted) or got != wanted: return False
+    if case.get("stored"):
+        return len(tasks) == 1 and all(tasks[0].get(key) == expected[key] for key in ("every_minutes", "times"))
     return True
 
 

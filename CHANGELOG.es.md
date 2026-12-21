@@ -2,6 +2,16 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió en lo que ve o hace quien usa Tabris, en sus palabras, sin nada interno ni ids de defectos. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
+## [Unreleased]
+
+### Agregado
+- Un recordatorio puede repetirse cada minuto, hasta 60 veces al día.
+- Puedes pedir un recordatorio cada tantos minutos un número de veces, sin hora de fin.
+
+### Corregido
+- Al pedir de nuevo un recordatorio que se repite, la confirmación dice lo que queda y su último día correcto.
+- Un recordatorio ya no se repite cuando falla guardarlo.
+
 ## [v0.4.1] — 2026-12-20
 
 ### Cambiado

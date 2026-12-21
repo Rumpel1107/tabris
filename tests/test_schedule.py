@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import pytest
 from datetime import date, datetime, time, timedelta, timezone
-from hypothesis import example, given, strategies as st
+from hypothesis import assume, example, given, strategies as st
 from zoneinfo import ZoneInfo
 
 import core.db as store
@@ -132,15 +132,27 @@ def test_a_one_off_task_is_stored_and_confirmed_by_code(tmp_path, caplog, langua
 REPEATS = [
     ({"days": ALL, "until": "2027-01-31", "times": 3}, "until_and_times", "give `until` or `times`, not both."),
     ({"days": ALL, "times": 0}, "times_below_one", "`times` must be 1 or more."),
+    *[(rule, "times_below_one", "`times` must be 1 or more.") for rule in (
+        {"days": ["wed"], "every_minutes": 5, "times": 6.0}, {"days": ["wed"], "every_minutes": 5, "times": "6"},
+        {**INTERVAL, "times": True}, {**INTERVAL, "times": 2.5}, {"days": ALL, "times": 3.0},
+        {"days": ALL, "times": float("nan")}, {"days": ALL, "times": [3]}, {"days": ALL, "times": False},
+    )],
     ({"days": ["thu"], "until": "2026-12-16"}, "until_before_first", "`until` 2026-12-16 is before the first time it would be sent, 2026-12-17. Ask the user for a later end date."),
     *[(rule, "end_without_days", "`until` and `times` need `days`; a reminder sent once has no end.") for rule in ({"until": "2027-01-31"}, {"times": 3})],
     *[({"days": days}, "unknown_day", "`days` may hold only mon, tue, wed, thu, fri, sat, sun.") for days in (["Mon"], ["lunes"], [["mon"]])],
     *[({"days": ALL, "until": until}, "until_unreadable", "`until` must be a local date written YYYY-MM-DD.") for until in ("31/01/2027", "20270131", "2027-02-30")],
     ({"days": ALL, "times": 10**9}, "too_far", "the last time it would be sent falls after 9999-12-31."),
     ({"days": []}, "days_empty", "`days` is empty: leave it out for a reminder sent once."),
-    *[({**INTERVAL, "every_minutes": every}, "interval_too_short", "`every_minutes` must be a whole number of minutes, 15 or more.") for every in (10, "45")],
-    *[(rule, "interval_incomplete", "`every_minutes` and `window_end` go together: give both or neither.") for rule in ({"days": ALL, "every_minutes": 45}, {"days": ALL, "window_end": "20:00"})],
+    *[({**INTERVAL, "every_minutes": every}, "interval_too_short", "`every_minutes` must be a whole number of minutes, 1 or more.") for every in (0, -5, 1.5, "45")],
+    *[(rule, "interval_incomplete", "`window_end` goes only with `every_minutes`, and `every_minutes` needs `window_end` or `times`.")
+      for rule in ({"days": ALL, "every_minutes": 45}, {"days": ALL, "window_end": "20:00"}, {"days": ALL, "window_end": "20:00", "times": 3})],
     ({"every_minutes": 45, "window_end": "20:00"}, "interval_without_days", "`every_minutes` needs `days`; all seven for every day."),
+    ({"every_minutes": 5, "times": 6}, "interval_without_days", "`every_minutes` needs `days`; all seven for every day."),
+    *[({"days": days, "every_minutes": 1, **end}, "too_many_a_day", f"`every_minutes` 1 from 08:00 to {to} sends {sends} times a day; a series sends at most 60 times a day. "
+       "Ask the user for a longer interval, a shorter window or fewer times.") for days, end, to, sends in ((ALL, {"window_end": "19:00"}, "19:00", 661), (["wed"], {"times": 61}, "09:00", 61))],
+    ({"days": ["wed"], "every_minutes": 5, "times": 1}, "window_too_short", "`every_minutes` with `times` 1 is a single send: schedule a plain reminder, with no `every_minutes` and no `days`."),
+    ({"days": ["wed"], "every_minutes": 30, "times": 40}, "run_past_midnight", "`every_minutes` 30, `times` 40 from 08:00 would end past 23:59 on the clock; "
+     "a window ends on the day it starts. Ask the user for fewer times or a shorter interval."),
     *[({**INTERVAL, "window_end": end}, "window_end_unreadable", "`window_end` must be a local time written HH:MM.") for end in ("20", "8:00", "25:00")],
     ({**INTERVAL, "window_end": "08:00"}, "window_end_not_after_start", "`window_end` 08:00 is not after the window's start, 08:00; a window ends on the day it starts."),
     ({**INTERVAL, "window_end": "08:30"}, "window_too_short", "every 45 minutes from 08:00 to 08:30 fits only one time. Ask the user for a longer window or a shorter interval."),
@@ -724,3 +736,33 @@ def test_cancel_task_marks_only_the_users_own_active_task_done(tmp_path, caplog,
     if case == "other":
         assert store.cancel_scheduled_task(db, ivan, own, "2026-12-15 15:00:00") is False and rows_of(db) == after
     assert not any(TEXTS[language] in m or TRASH[language] in m for m in caplog.messages)
+
+
+@given(st.dates(date(2001, 1, 1), date(2098, 12, 31)), DAYS, st.integers(1, 200), st.integers(0, 199))
+@example(date(2027, 1, 4), "mon", 5, 2)
+def test_last_for_times_rule_is_the_date_of_the_last_send_left(start, days, times, made):
+    assume(made < times)
+    first, _ = schedule._find_occurrence(start, "12:00", days, "UTC")
+    reached = first
+    for _ in range(times - made - 1):
+        reached, _ = schedule.next_occurrence(reached, "12:00", days, "UTC")
+    assert schedule._last_for_times(first, days, times, made) == reached
+
+
+@LANGUAGES
+def test_a_weekly_series_asked_again_after_two_sends_ends_on_its_last_send_and_the_recount_agrees(tmp_path, language):
+    db, session = setup_user(tmp_path, language)
+    schedule.schedule_reminder(db, session, "America/Lima", {}, text=PILL[language], when="2026-12-21 08:00", days=["mon"], times=5, now=utc("2026-12-20 13:00:00"))
+    for stamp in ("2026-12-21 13:00:30", "2026-12-28 13:00:30"):
+        (task,) = schedule.claim_due(db, "discord", utc(stamp))
+        schedule.record_delivery(db, {}, task, schedule.reminder_text(task, utc(stamp)), utc(stamp))
+    now, confirmations = utc("2026-12-30 13:00:00"), {}
+
+    result = schedule.schedule_reminder(db, session, "America/Lima", confirmations, text=PILL[language], when="2027-01-04 08:00", days=["mon"], times=5, now=now)
+
+    (row,) = rows_of(db, session.user_id)
+    expected = (SERIES_ES.format("los lunes a las 08:00, del lunes 4 al lunes 18 de enero."), SERIES_EN.format("on Mondays at 08:00, from Monday, January 4 to Monday, January 18."))[language == "en"]
+    assert row["occurrences"] == 2 and result.startswith(f"Already scheduled as task [{row['id']}]")
+    assert confirmations == {row["id"]: expected}
+    schedule.recount_confirmations(db, session.user_id, language, "America/Lima", confirmations, now=now)
+    assert confirmations == {row["id"]: expected}

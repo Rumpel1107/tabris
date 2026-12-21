@@ -22,7 +22,6 @@ from channels import discord_ch
 from core.db import _connect, add_scheduled_task, create_user, create_user_with_channel, find_user_by_key
 from core.db import deactivate_user, get_messages, init_db, reactivate_user, register_user_channel, save_message
 from core.providers import ChatResponse
-from core.schedule import record_delivery
 from core.session import Session
 from core.strings import msg
 from unittest.mock import patch
@@ -537,32 +536,6 @@ def test_a_failed_or_hung_send_is_released_uncounted_and_sent_on_the_next_pass(
     assert task_row(db, task_id)["state"] == "done"
 
 
-def test_a_reminder_sent_but_not_recorded_keeps_its_claim_until_stale(tmp_path, dm, caplog):
-    db, user_id = new_person(tmp_path, "en")
-    task_id = new_task(db, user_id, CALL["en"])
-    calls = []
-    caplog.set_level(logging.WARNING)
-
-    def flaky(*args):
-        calls.append(args)
-        if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
-        return record_delivery(*args)
-
-    with patch.object(discord_ch, "record_delivery", flaky):
-        asyncio.run(run_pass(db, {}, at(seconds=20)))
-        row = task_row(db, task_id)
-        assert len(dm.sent) == 1 and row["state"] == "active" and row["claimed_at"] is not None
-        assert "claim kept" in caplog.text and CALL["en"] not in caplog.text
-
-        asyncio.run(run_pass(db, {}, at(4)))
-        assert len(dm.sent) == 1
-
-        asyncio.run(run_pass(db, {}, at(5, 31)))
-    assert len(dm.sent) == 2
-    assert task_row(db, task_id)["state"] == "done"
-
-
 def test_the_delivery_loop_survives_a_failing_pass(caplog):
     reached, calls = threading.Event(), []
 
@@ -701,20 +674,22 @@ def test_only_a_permanent_refusal_is_counted_and_every_failed_send_is_retried(
 
 @pytest.mark.parametrize("language", ["es", "en"])
 @pytest.mark.parametrize("before, after, state", [(8, 9, "active"), (9, 10, "done")])
-def test_a_task_refused_ten_times_is_dropped_with_a_journal_line(tmp_path, dm, caplog, language, before, after, state):
+@pytest.mark.parametrize("kind, words", [("forbidden", ["Forbidden"]), ("text", ["not shown", "ValueError"])])
+def test_a_task_refused_ten_times_is_dropped_with_a_journal_line(tmp_path, dm, caplog, language, before, after, state, kind, words):
     db, user_id = new_person(tmp_path, language)
     task_id = new_task(db, user_id, CALL[language])
     with contextlib.closing(_connect(db)) as conn, conn:
         conn.execute("UPDATE scheduled_tasks SET attempts=? WHERE id=?", (before, task_id))
-    dm.mode = refusal("forbidden")
+    dm.mode = refusal("forbidden") if kind == "forbidden" else "ok"
     caplog.set_level(logging.WARNING)
 
-    asyncio.run(run_pass(db, {}, at(seconds=20)))
+    with patch.object(discord_ch, "reminder_text", side_effect=ValueError("cannot build")) if kind == "text" else contextlib.nullcontext():
+        asyncio.run(run_pass(db, {}, at(seconds=20)))
 
     row = task_row(db, task_id)
-    assert (row["attempts"], row["state"], row["claimed_at"]) == (after, state, None)
+    assert (row["attempts"], row["state"], row["claimed_at"], dm.sent) == (after, state, None, [])
     assert f"user {user_id}" in caplog.text and f"task {task_id}" in caplog.text
-    assert "Forbidden" in caplog.text and CALL[language] not in caplog.text
+    assert all(word in caplog.text for word in words) and CALL[language] not in caplog.text
     dm.mode = "ok"
     asyncio.run(run_pass(db, {}, at(1)))
     if state == "done":

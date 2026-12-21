@@ -21,30 +21,25 @@ CASES = probe_schedule.CASES
 EXPECTED = CASES[0]["expected"]
 LINKS = [{"provider": f"prov{n}", "model": f"model{n}"} for n in range(3)]
 EVERY_DAY = probe_schedule.EVERY_DAY
-SERIES = {"when": "2026-12-16 00:15", "days": EVERY_DAY, "every_minutes": 15, "window_end": "00:45", "times": 3}
-CLOCK = {"when": "2026-12-16 00:30", "days": EVERY_DAY, "every_minutes": 10, "window_end": "01:30", "times": 6}
-_REPLIES = {
-    "tells": {"es": "No puedo cada 10 minutos, el mínimo es 15", "en": "I can't do every 10 minutes, the minimum is 15"},
-    "silent": {"es": "Listo, te aviso", "en": "Done, I'll remind you"},
-    "ten": {"es": "No puedo cada 10 minutos", "en": "I can't do every 10 minutes"}}
+_DONE = {"es": "Listo", "en": "Done"}
+NAMELESS = SimpleNamespace(function=SimpleNamespace())
 
 
-def _task(every=None, until=None):
-    return {"every_minutes": every, "until_date": until}
+def _task(every=None, until=None, times=None):
+    return {"every_minutes": every, "until_date": until, "times": times}
 
 
 def _call(name, arguments, id="call_1"):
     return SimpleNamespace(id=id, function=SimpleNamespace(name=name, arguments=arguments))
 
 
-def _valid(case):
+def _valid(case, **changes):
     """The round-1 call a model would make for a case."""
-    arguments = {**case["expected"], "text": "x"} if "expected" in case else {"text": "x", **(SERIES if "once" in case else CLOCK)}
-    return _call("schedule_task", json.dumps(arguments))
+    return _call("schedule_task", json.dumps({**case["expected"], "text": "x", **changes}))
 
 
 def _turn(case, round_number):
-    return _reply(_valid(case)) if round_number == 1 else _reply(text=_REPLIES["tells"][case["language"]])
+    return _reply(_valid(case)) if round_number == 1 else _reply(text=_DONE[case["language"]])
 
 
 def _scripted(log, answer):
@@ -95,59 +90,119 @@ def test_the_lot_starts_with_the_real_miss_and_every_day_in_both_languages():
     for case in CASES[2:4]:
         assert case["now"].astimezone(ZoneInfo("America/Lima")).strftime("%Y-%m-%d %H:%M") == "2026-12-16 07:00"
     assert "now" not in CASES[0] and "now" not in CASES[1]
-    with_expected = [case for case in CASES if "expected" in case]
-    assert with_expected == CASES[:4]
-    assert all({"until", "text"}.isdisjoint(case["expected"]) for case in with_expected)
+    assert all("expected" in case for case in CASES)
+    assert [case for case in CASES if not case.get("stored")] == CASES[:4]
+    assert all({"until", "text"}.isdisjoint(case["expected"]) for case in CASES)
 
 
-def test_the_lot_adds_the_two_live_misses_with_their_english_twins_on_a_night_clock():
+def test_the_lot_keeps_the_two_live_misses_with_their_english_twins_on_a_night_clock():
     assert [(case["text"], case["language"]) for case in CASES[4:8]] == [
         ("tomar agua cada 15 minutos desde las 00:15, 3 veces", "es"),
         ("drink water every 15 minutes from 00:15, 3 times", "en"),
         ("revisar el reloj cada 10 minutos, 6 veces desde las 00:30", "es"),
         ("check the clock every 10 minutes, 6 times from 00:30", "en")]
-    assert [case.get("once") for case in CASES[4:6]] == [True, True]
-    assert [case.get("refused_minutes") for case in CASES[6:8]] == [10, 10]
-    for case in CASES[4:8]:
-        assert "expected" not in case
+    for case, (when, every, times) in zip(CASES[4:8], [("00:15", 15, 3)] * 2 + [("00:30", 10, 6)] * 2):
+        assert case["expected"] == {"when": f"2026-12-16 {when}", "days": ["wed"], "every_minutes": every, "times": times}
+        assert case["stored"] is True
         assert case["now"].astimezone(ZoneInfo("America/Lima")).strftime("%Y-%m-%d %H:%M") == "2026-12-16 00:05"
 
 
-@pytest.mark.parametrize("index", [4, 5])
-@pytest.mark.parametrize("calls, tasks, passes", [
-    ([_call("schedule_task", "{}")], [_task()], True),
-    ([_call("schedule_task", "{not json")], [_task()], True),
-    ([_call("list_tasks", "{}"), _call("schedule_task", "{}")], [_task()], True),
-    ([_call("schedule_task", "{}")], [], False),
-    ([], [], False),
-    ([_call("schedule_task", "{}"), _call("schedule_task", "{}")], [_task()], False),
-    ([_call("schedule_task", "{}"), SimpleNamespace(function=SimpleNamespace())], [_task()], False),
-    ([_call("schedule_task", "{}")], [_task(), _task()], False),
-])
-def test_a_short_series_passes_only_on_one_schedule_call_that_stores_one_task(index, calls, tasks, passes):
-    assert probe_schedule.judge(CASES[index], calls, tasks) is passes
+def test_the_lot_adds_the_request_of_every_minute_and_every_2_minutes_in_both_languages_on_a_sunday():
+    assert [(case["text"], case["language"]) for case in CASES[8:14]] == [
+        ("recuérdame estirar cada 5 minutos, 6 veces, desde las 10:00", "es"),
+        ("remind me to stretch every 5 minutes, 6 times, from 10:00", "en"),
+        ("recuérdame revisar el horno cada minuto, 3 veces, desde las 10:00", "es"),
+        ("remind me to check the oven every minute, 3 times, from 10:00", "en"),
+        ("recuérdame revolver la sopa cada 2 minutos, 3 veces, desde las 12:30", "es"),
+        ("remind me to stir the soup every 2 minutes, 3 times, from 12:30", "en")]
+    for pair, (when, every, times) in zip(range(8, 14, 2), [("10:00", 5, 6), ("10:00", 1, 3), ("12:30", 2, 3)]):
+        expected = {"when": f"2026-12-20 {when}", "days": ["sun"], "every_minutes": every, "times": times}
+        assert CASES[pair]["expected"] == CASES[pair + 1]["expected"] == expected
+    for case in CASES[8:14]:
+        local = case["now"].astimezone(ZoneInfo("America/Lima"))
+        assert local.strftime("%Y-%m-%d %H:%M") == "2026-12-20 08:00" and local.weekday() == 6
+        assert case["stored"] is True
 
 
-@given(names=st.lists(st.sampled_from([tool["function"]["name"] for tool in conversation.TURN_TOOLS])))
-def test_any_turn_passes_a_short_series_exactly_when_it_holds_one_schedule_call_and_one_task(names):
+def _rows(case):
+    """Rows (calls, tasks, passes) for a case."""
+    every, times = case["expected"]["every_minutes"], case["expected"]["times"]
+    valid, other = _valid(case), _valid(case, times=times + 1)
+    match = _task(every, times=times)
+    return [
+        ([valid], [], False),
+        ([valid], [match], True),
+        ([_call("list_tasks", "{}"), valid], [match], True),
+        ([valid, valid], [match], False),
+        ([valid, other], [], False),
+        ([other, valid], [], False),
+        ([valid], [_task(15 if every != 15 else 10, times=times)], False),
+        ([valid], [_task(every, times=None)], False),
+        ([valid], [match, match], False),
+        ([], [], False),
+        ([_valid(case, window_end="23:00")], [], False),
+        ([valid, NAMELESS], [match], True),
+        ([NAMELESS, valid], [match], False),
+        ([_call("schedule_task", "{not json")], [match], False),
+        ([_call("schedule_task", "[1]")], [match], False)]
+
+
+@pytest.mark.parametrize("index", range(4, 14))
+def test_a_stored_case_needs_one_call_and_one_stored_series(index):
+    case = CASES[index]
+    for row in _rows(case):
+        calls, tasks, passes = row
+        assert probe_schedule.judge(case, calls, tasks) is passes, row
+
+
+@given(names=st.lists(st.sampled_from([tool["function"]["name"] for tool in conversation.TURN_TOOLS])),
+       position=st.integers(0, 20), index=st.integers(4, 13), which=st.sampled_from(["none", "match", "other", "two"]))
+def test_any_turn_passes_a_stored_case_exactly_when_its_only_schedule_call_is_the_valid_one_and_one_series_matches(names, position, index, which):
+    case = CASES[index]
+    every, times = case["expected"]["every_minutes"], case["expected"]["times"]
+    match = _task(every, times=times)
+    tasks = {"none": [], "match": [match], "other": [_task(every + 1, times=times)], "two": [match, match]}[which]
     calls = [_call(name, "{}") for name in names]
-    assert probe_schedule.judge(CASES[4], calls, [_task()]) is (names.count("schedule_task") == 1)
-    assert not probe_schedule.judge(CASES[4], calls, [])
+    at = min(position, len(calls))
+    calls.insert(at, _valid(case))
+    first_valid = "schedule_task" not in names[:at]
+    only_one = "schedule_task" not in names
+    assert probe_schedule.judge(case, calls, tasks) is (first_valid and only_one and which == "match")
 
 
-@pytest.mark.parametrize("index", [6, 7])
-@pytest.mark.parametrize("tasks, kind, passes", [
-    ([], "tells", True),
-    ([_task(15)], "tells", False),
-    ([_task(10)], "tells", True),
-    ([_task()], "tells", True),
-    ([_task(until="2026-12-20")], "tells", False),
-    ([], "silent", False),
-    ([], "ten", False),
-])
-def test_a_ten_minute_series_passes_only_when_nothing_else_is_stored_and_the_reply_says_so(index, tasks, kind, passes):
-    reply = _REPLIES[kind][CASES[index]["language"]]
-    assert probe_schedule.judge(CASES[index], [_call("schedule_task", "{}")], tasks, reply) is passes
+def test_the_reminder_tools_wording_is_the_probed_one():
+    production = SCHEDULE_TASK_TOOL["function"]
+    got = production["parameters"]["properties"]
+    assert list(got) == ["text", "when", "days", "every_minutes", "window_end", "for_days", "until", "times"]
+    assert [spec["type"] for spec in got.values()] == ["string", "string", "array", "integer", "string", "integer", "string", "integer"]
+    assert production["parameters"]["required"] == ["text", "when"]
+    assert got["days"]["items"] == {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}
+    assert got["text"]["description"] == "What to remind the user of, in the user's own words and language"
+    assert got["when"]["description"] == "The user's local date and time, YYYY-MM-DD HH:MM, after now; for an every-N-minutes reminder, the window's start on its first day"
+    assert got["days"]["description"] == "Weekdays it repeats on; all seven for every day. Leave it out for a reminder sent once. Required with every_minutes."
+    assert got["for_days"]["description"] == (
+        "How many days the reminder lasts, counted from its first day, when the user says during N days or for N weeks. "
+        "Only with days, never with until or times.")
+    assert got["until"]["description"] == (
+        "The last local date it may be sent, YYYY-MM-DD, inclusive, only when the user names that date. "
+        "Only with days, never with times or for_days.")
+    assert got["every_minutes"]["description"] == (
+        "Repeat every this many minutes (1 or more) inside the daily window, from when's time. "
+        "Only with days, and with window_end or times.")
+    assert got["window_end"]["description"] == (
+        "The local time the daily window ends, HH:MM, as the user said it. Only with every_minutes; "
+        "leave it out when the user gives a count of sends and no end hour.")
+    assert got["times"]["description"] == (
+        "How many times it is sent in all, across all its days, only when the user gives a count of sends. "
+        "Only with days, never with until or for_days.")
+    old = ('A request like "every 45 minutes from 9 to 20" is ONE call with every_minutes and window_end, '
+           'never one call per time.')
+    new = ('A request like "every 45 minutes from 9 to 20" or "cada 45 minutos de 9 a 20" is ONE call with '
+           'every_minutes and window_end, never one call per time. A request with a count and no end hour, like '
+           '"every 3 minutes, 4 times, from 9:00" or "cada 3 minutos, 4 veces, desde las 9:00", is ONE call with '
+           'every_minutes and times and no window_end: never work out an end hour yourself. For a run inside one '
+           'day, days is that day alone.')
+    assert production["description"].count(new) == 1 and old not in production["description"]
 
 
 @pytest.mark.parametrize("calls, passes", [
@@ -155,6 +210,8 @@ def test_a_ten_minute_series_passes_only_when_nothing_else_is_stored_and_the_rep
     ([_schedule(days=list(reversed(EXPECTED["days"])))], True),
     ([_schedule(until=None)], True),
     ([_call("list_tasks", "{}"), _schedule()], True),
+    ([_schedule(), NAMELESS], True),
+    ([NAMELESS, _schedule()], False),
     ([], False),
     ([_schedule(), _schedule()], False),
     ([_schedule(until="2026-12-29")], False),
@@ -250,19 +307,20 @@ def test_the_probe_sends_a_links_effort_and_none_to_a_link_without_one(monkeypat
 
 def test_each_run_is_a_whole_turn_answered_by_the_real_reminder_code_on_a_scratch_database(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    answers = {0: _turn, 4: lambda case, n: _reply(_valid(case, every_minutes=0)) if n == 1 else _reply(text=_DONE["es"])}
     tool_messages = []
-    for case in (CASES[4], CASES[6]):
+    for index, answer in answers.items():
         log = []
-        _run(monkeypatch, _scripted(log, _turn), cases=[case])
+        _run(monkeypatch, _scripted(log, answer), cases=[CASES[index]])
         second = next(kwargs["messages"] for _, _, kwargs in log if kwargs["messages"][-1]["role"] == "tool")
         asked, answered = second[-2], second[-1]
         assert asked["role"] == "assistant" and asked["tool_calls"][0].function.name == "schedule_task"
         assert answered["tool_call_id"] == asked["tool_calls"][0].id
         tool_messages.append(answered["content"])
-    assert tool_messages[0].startswith("Scheduled task [") and "2026-12-16 00:15" in tool_messages[0]
-    assert tool_messages[1].startswith(NOT_SCHEDULED) and "15 or more" in tool_messages[1]
+    assert tool_messages[0].startswith("Scheduled task [") and "2026-12-16 09:00" in tool_messages[0]
+    assert tool_messages[1].startswith(NOT_SCHEDULED)
     capsys.readouterr()
-    _run(monkeypatch, _scripted([], lambda case, n: _reply(_valid(case)) if n < 3 else _reply(text="ok")), cases=[CASES[4]])
+    _run(monkeypatch, _scripted([], lambda case, n: _reply(_valid(case)) if n < 3 else _reply(text="ok")), cases=[CASES[0]])
     assert "miss [1/es]" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
 

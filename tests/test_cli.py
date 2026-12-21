@@ -7,7 +7,7 @@ import logging
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +16,8 @@ import config
 from channels import cli
 from channels.cli import get_client_key
 from core.db import _connect, add_scheduled_task, create_user_with_channel, get_messages, init_db
+import core.schedule as core_schedule
+from core.schedule import count_refusal
 from core.session import Session
 from core.strings import msg
 from tests.test_schedule import OTHER_TEXTS, rows_of
@@ -153,7 +155,7 @@ def test_a_delivery_pass_that_fails_never_leaves_deliver_due_and_the_other_tasks
         cli.deliver_due(db, sessions, KEY, now)
 
     first = next(row for row in rows_of(db) if row["id"] == task_id)
-    assert first["state"] == "active" and (first["claimed_at"] is None) == (case == "claim")
+    assert (first["state"], first["claimed_at"], first["attempts"]) == ("active", None, int(case == "text"))
     assert not any(text[language] in m for text in (CALL, OTHER_TEXTS) for m in caplog.messages)
     if case == "claim":
         assert capsys.readouterr().out == ""
@@ -162,7 +164,56 @@ def test_a_delivery_pass_that_fails_never_leaves_deliver_due_and_the_other_tasks
     text = msg("task_reminder", language, text=OTHER_TEXTS[language])
     assert capsys.readouterr().out == text + "\n"
     assert get_messages(db, user_id)[-1]["content"] == text and sessions[("cli", KEY)].conversation_history[-1]["content"] == text
-    assert f"schedule: user {user_id} — task {task_id} not shown, ValueError; claim kept" in caplog.messages
+    assert f"schedule: user {user_id} — task {task_id} not shown, ValueError; refusal 1 of 10, released" in caplog.messages
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("before, after, state, status", [
+    (8, 9, "active", "refusal 9 of 10, released"),
+    (9, 10, "done", "dropped after 10 refusals"),
+    (0, 0, "active", "release failed, claim kept"),
+])
+def test_a_reminder_text_that_cannot_be_built_is_counted_like_a_refusal(tmp_path, capsys, caplog, language, before, after, state, status):
+    db, user_id, task_id, sessions = cli_person(tmp_path, language)
+    with contextlib.closing(_connect(db)) as conn, conn:
+        conn.execute("UPDATE scheduled_tasks SET attempts=? WHERE id=?", (before, task_id))
+    counting = sqlite3.OperationalError("locked") if status.startswith("release failed") else None
+    with patch("channels.cli.reminder_text", side_effect=ValueError("cannot build")), \
+            patch("channels.cli.count_refusal", create=True, side_effect=counting or count_refusal):
+        cli.deliver_due(db, sessions, KEY, datetime(2026, 12, 16, 14, 0, 20, tzinfo=timezone.utc))
+
+    row = next(row for row in rows_of(db) if row["id"] == task_id)
+    assert (row["attempts"], row["state"], row["claimed_at"] is None, row["done_at"]) == (
+        after, state, counting is None, "2026-12-16 14:00:20" if state == "done" else None)
+    assert f"schedule: user {user_id} — task {task_id} not shown, ValueError; {status}" in caplog.messages
+    assert capsys.readouterr().out == "" and get_messages(db, user_id) == [] and CALL[language] not in caplog.text
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+def test_a_reminder_sent_while_the_database_refuses_its_record_is_sent_once_in_twenty_minutes(tmp_path, capsys, caplog, language):
+    db, user_id, a_id, sessions = cli_person(tmp_path, language)
+    b_id = add_scheduled_task(db, user_id, OTHER_TEXTS[language], "cli", KEY, "2026-12-16", "09:10", "2026-12-16 14:10:00", max_active=50)[0]
+    real, kept_line = core_schedule.finish_task, f"schedule: user {user_id} — task {a_id} sent, not recorded, OperationalError; claim kept, retried next pass"
+    start = datetime(2026, 12, 16, 14, 0, 20, tzinfo=timezone.utc)
+
+    def refuse_a(db_path, task_id, *args, **kwargs):
+        if task_id == a_id:
+            raise sqlite3.OperationalError("database is locked")
+        return real(db_path, task_id, *args, **kwargs)
+
+    caplog.set_level(logging.WARNING)
+    with patch("core.schedule.finish_task", refuse_a):
+        for n in range(41):
+            cli.deliver_due(db, sessions, KEY, start + timedelta(seconds=30 * n))
+    a_text, b_text = (msg("task_reminder", language, text=text) for text in (CALL[language], OTHER_TEXTS[language]))
+    assert capsys.readouterr().out == f"{a_text}\n{b_text}\n"
+    assert [m for m in caplog.messages if "not recorded" in m] == [kept_line] * 41
+    assert (rows_of(db)[0]["state"], rows_of(db)[1]["state"]) == ("active", "done")
+
+    cli.deliver_due(db, sessions, KEY, start + timedelta(minutes=20, seconds=30))
+    assert (rows_of(db)[0]["state"], capsys.readouterr().out) == ("done", "")
+    assert sorted(m["content"] for m in get_messages(db, user_id)) == sorted([a_text, b_text])
+    assert len([m for m in caplog.messages if "not recorded" in m]) == 41
 
 
 if __name__ == "__main__":

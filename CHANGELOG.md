@@ -8,6 +8,16 @@ still cite ids.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in
 `docs/framing.md` and in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
+## [Unreleased]
+
+### Added
+- A reminder can repeat every minute, up to 60 times a day.
+- You can ask for a reminder every so many minutes a number of times, with no end hour.
+
+### Fixed
+- Asking for a repeating reminder again now confirms what is left and its right last day.
+- A reminder is no longer sent twice when saving it fails.
+
 ## [v0.4.1] — 2026-12-20
 
 ### Changed

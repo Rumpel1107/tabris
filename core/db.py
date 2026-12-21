@@ -628,10 +628,13 @@ def set_task_dues(db_path: str, user_id: int, dues: list[tuple[int, str, str, st
             )
 
 def claim_due_tasks(
-    db_path: str, channel: str, now: str, stale_before: str, key: str | None = None
+    db_path: str, channel: str, now: str, stale_before: str, key: str | None = None,
+    excluded: tuple[int, ...] = (),
 ) -> list[dict]:
-    """Claim due reminders for one channel and return only claims this call won."""
+    """Claim due reminders for one channel, never those in excluded, and return only claims this call won."""
     with contextlib.closing(_connect(db_path)) as conn:
+        exclusion = f"AND t.id NOT IN ({', '.join('?' for _ in excluded)}) " if excluded else ""
+        params = (channel, now, stale_before, *excluded, key, key)
         candidates = conn.execute(
             "SELECT t.id, t.user_id, t.text, t.channel, t.key, t.local_date, t.local_time, t.due_at, "
             "t.days, t.until_date, t.times, t.occurrences, t.every_minutes, t.window_start, t.window_end, u.timezone, u.language, "
@@ -639,9 +642,9 @@ def claim_due_tasks(
             "AND c.channel=t.channel AND c.key=t.key) AS owned "
             "FROM scheduled_tasks t JOIN users u ON u.id=t.user_id "
             "WHERE t.state='active' AND t.kind='reminder' AND t.channel=? AND t.due_at<=? "
-            "AND (t.claimed_at IS NULL OR t.claimed_at<?) AND u.deactivated_at IS NULL "
+            "AND (t.claimed_at IS NULL OR t.claimed_at<?) " + exclusion + "AND u.deactivated_at IS NULL "
             "AND (? IS NULL OR t.key=?) ORDER BY t.due_at, t.id",
-            (channel, now, stale_before, key, key),
+            params,
         ).fetchall()
         claimed = []
         for task in candidates:
@@ -685,8 +688,9 @@ def finish_task(
     with contextlib.closing(_connect(db_path)) as conn:
         cursor = conn.execute(
             "UPDATE scheduled_tasks SET state='done', done_at=?, claimed_at=NULL, "
-            "occurrences=COALESCE(?, occurrences) WHERE id=? AND state='active'",
-            (done_at, occurrences, task_id),
+            "occurrences=COALESCE(?, occurrences) WHERE id=? AND state='active' "
+            "AND (? IS NULL OR occurrences<?)",
+            (done_at, occurrences, task_id, occurrences, occurrences),
         )
         message_id = _insert_task_message(conn, task_id, message) if message is not None else None
         conn.commit()
@@ -697,15 +701,15 @@ def advance_task(
     db_path: str, task_id: int, occurrences: int, local_date: str, due_at: str, message: str,
     local_time: str | None = None,
 ) -> tuple[bool, int | None]:
-    """Advance an active recurring task and save its sent message atomically."""
+    """Advance an active recurring task only forward and save its sent message atomically."""
     with contextlib.closing(_connect(db_path)) as conn:
         conn.isolation_level = None
         conn.execute("BEGIN IMMEDIATE")
         try:
             cursor = conn.execute(
                 "UPDATE scheduled_tasks SET local_date=?, due_at=?, local_time=COALESCE(?, local_time), occurrences=?, attempts=0, claimed_at=NULL "
-                "WHERE id=? AND state='active'",
-                (local_date, due_at, local_time, occurrences, task_id),
+                "WHERE id=? AND state='active' AND occurrences<?",
+                (local_date, due_at, local_time, occurrences, task_id, occurrences),
             )
             message_id = _insert_task_message(conn, task_id, message)
             conn.execute("COMMIT")

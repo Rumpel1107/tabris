@@ -29,3 +29,11 @@ def no_embeddings(request):
     with patch("core.embeddings.fill_missing_vectors", new=lambda db_path, user_id: 0), \
             patch("core.embeddings.post_embeddings", new=lambda *args, **kwargs: (None, "not called", 0.0)):
         yield
+
+
+@pytest.fixture(autouse=True)
+def no_kept_unrecorded_sends(monkeypatch):
+    """A reminder kept as sent but not recorded never leaks into another test's database."""
+    import core.schedule
+    monkeypatch.setattr(core.schedule, "_unrecorded", {}, raising=False)
+    monkeypatch.setattr("channels.discord_ch._retrying", set(), raising=False)

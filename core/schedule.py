@@ -17,7 +17,9 @@ CLAIM_STALE_MINUTES = 5
 MAX_SEND_ATTEMPTS = 10
 LATE_AFTER_MINUTES = 5
 DAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-MIN_INTERVAL_MINUTES = 15
+MIN_INTERVAL_MINUTES = 1
+MAX_SENDS_A_DAY = 60
+_unrecorded: dict[int, tuple[dict, str, datetime]] = {}
 
 SCHEDULE_TASK_TOOL = {
     "type": "function",
@@ -29,10 +31,13 @@ SCHEDULE_TASK_TOOL = {
             "of something. `when` is the user's local time, in the same zone as the time stamp at the start of each "
             "user message, written YYYY-MM-DD HH:MM with no offset: work it out from that stamp. For a repeated "
             "reminder, `when` is its first time; for one every N minutes, `when` is the first day at the window's "
-            "start, even if that hour has already passed today. A request like \"every 45 minutes from 9 to 20\" is "
-            "ONE call with every_minutes and window_end, never one call per time. For \"during N days\" or "
-            "\"for N weeks\" give for_days (2 weeks = 14) and never work out an end date yourself; use until only "
-            "for a date the user names."
+            "start, even if that hour has already passed today. A request like \"every 45 minutes from 9 to 20\" or "
+            "\"cada 45 minutos de 9 a 20\" is ONE call with every_minutes and window_end, never one call per time. "
+            "A request with a count and no end hour, like \"every 3 minutes, 4 times, from 9:00\" or "
+            "\"cada 3 minutos, 4 veces, desde las 9:00\", is ONE call with every_minutes and times and no "
+            "window_end: never work out an end hour yourself. For a run inside one day, days is that day alone. "
+            "For \"during N days\" or \"for N weeks\" give for_days (2 weeks = 14) and never work out an end "
+            "date yourself; use until only for a date the user names."
         ),
         "parameters": {
             "type": "object",
@@ -40,11 +45,11 @@ SCHEDULE_TASK_TOOL = {
                 "text": {"type": "string", "description": "What to remind the user of, in the user's own words and language"},
                 "when": {"type": "string", "description": "The user's local date and time, YYYY-MM-DD HH:MM, after now; for an every-N-minutes reminder, the window's start on its first day"},
                 "days": {"type": "array", "items": {"type": "string", "enum": list(DAY_NAMES)}, "description": "Weekdays it repeats on; all seven for every day. Leave it out for a reminder sent once. Required with every_minutes."},
-                "every_minutes": {"type": "integer", "description": "Repeat every this many minutes (15 or more) inside the daily window, from when's time to window_end. Only with days and window_end."},
-                "window_end": {"type": "string", "description": "The local time the daily window ends, HH:MM, as the user said it. Only with every_minutes."},
+                "every_minutes": {"type": "integer", "description": "Repeat every this many minutes (1 or more) inside the daily window, from when's time. Only with days, and with window_end or times."},
+                "window_end": {"type": "string", "description": "The local time the daily window ends, HH:MM, as the user said it. Only with every_minutes; leave it out when the user gives a count of sends and no end hour."},
                 "for_days": {"type": "integer", "description": "How many days the reminder lasts, counted from its first day, when the user says during N days or for N weeks. Only with days, never with until or times."},
                 "until": {"type": "string", "description": "The last local date it may be sent, YYYY-MM-DD, inclusive, only when the user names that date. Only with days, never with times or for_days."},
-                "times": {"type": "integer", "description": "How many times it is sent in all, only when the user gives a count of sends. Only with days, never with until or for_days."},
+                "times": {"type": "integer", "description": "How many times it is sent in all, across all its days, only when the user gives a count of sends. Only with days, never with until or for_days."},
             },
             "required": ["text", "when"],
         },
@@ -82,7 +87,7 @@ def _recurrence(task: dict) -> str:
         days = task["days"].split(",")
         indexes = [DAY_NAMES.index(day) for day in days]
         shown_days = f"{days[0]}–{days[-1]}" if len(days) >= 3 and indexes == list(range(indexes[0], indexes[-1] + 1)) else task["days"]
-        recurrence = f"every {task['every_minutes']} min {task['window_start']}–{task['window_end']} on {shown_days}"
+        recurrence = f"{_every_for_model(task['every_minutes'], 'min')} {task['window_start']}–{task['window_end']} on {shown_days}"
     else:
         recurrence = "once" if task["days"] is None else _recurrence_text(task["days"], "en")
     if task["until_date"] is not None:
@@ -141,6 +146,12 @@ def grid_times(every_minutes: int, window_start: str, window_end: str) -> list[s
     start = int(window_start[:2]) * 60 + int(window_start[3:])
     end = int(window_end[:2]) * 60 + int(window_end[3:])
     return [f"{minute // 60:02d}:{minute % 60:02d}" for minute in range(start, end + 1, every_minutes)]
+
+
+def run_end(window_start: str, every_minutes: int, times: int) -> str | None:
+    """Return the HH:MM of a run's last send, or None when it would pass 23:59."""
+    minute = int(window_start[:2]) * 60 + int(window_start[3:]) + every_minutes * (times - 1)
+    return None if minute >= 1440 else f"{minute // 60:02d}:{minute % 60:02d}"
 
 
 def _occurrence_if_exists(day: date, local_time: str, timezone: str) -> datetime | None:
@@ -241,22 +252,35 @@ def _refuse(user_id: int, kind: str, reason: str) -> str:
     return NOT_SCHEDULED + reason
 
 
-def _last_for_until(first: date, until: date, local_time: str, days: str, timezone: str) -> date:
+def _last_for_until(
+    first: date, until: date, local_time: str, days: str, timezone: str,
+    window: tuple[int, str, str] | None = None,
+) -> date:
+    """Return the last chosen day with a real send on or before the end."""
     chosen = set(days.split(","))
     zone = ZoneInfo(timezone)
+    clocks = grid_times(*window) if window is not None else []
     current = until
     while current > first:
         if DAY_NAMES[current.weekday()] in chosen:
-            due = occurrence_due(current, local_time, timezone)
-            if due.astimezone(zone).date() == current:
+            if window is None:
+                due = occurrence_due(current, local_time, timezone)
+                exists = due.astimezone(zone).date() == current
+            else:
+                exists = (
+                    _midnight_offset(current, zone) == _midnight_offset(current + timedelta(days=1), zone)
+                    or any(_occurrence_if_exists(current, clock, timezone) is not None for clock in clocks)
+                )
+            if exists:
                 return current
         current -= timedelta(days=1)
     return first
 
 
-def _last_for_times(first: date, days: str, times: int) -> date:
+def _last_for_times(first: date, days: str, times: int, made: int) -> date:
+    """Return the day of the last send still due in the series."""
     offsets = sorted((DAY_NAMES.index(name) - first.weekday()) % 7 for name in days.split(","))
-    weeks, remainder = divmod(times - 1, len(offsets))
+    weeks, remainder = divmod(times - made - 1, len(offsets))
     return first + timedelta(days=7 * weeks + offsets[remainder])
 
 
@@ -277,7 +301,7 @@ def _last_for_interval_times(
     day = first + timedelta(days=1)
     while True:
         week = day + timedelta(days=7)
-        same_offset = datetime.combine(day, datetime.min.time(), zone).utcoffset() == datetime.combine(week, datetime.min.time(), zone).utcoffset()
+        same_offset = _midnight_offset(day, zone) == _midnight_offset(week, zone)
         if remaining > weekly and same_offset:
             remaining -= weekly
             day = week
@@ -287,6 +311,10 @@ def _last_for_interval_times(
             if remaining <= 0:
                 return day
         day += timedelta(days=1)
+
+
+def _midnight_offset(day: date, zone: ZoneInfo) -> timedelta | None:
+    return datetime.combine(day, datetime.min.time(), zone).utcoffset()
 
 
 def _recurrence_text(days: str, language: str) -> str:
@@ -321,12 +349,15 @@ def _confirmation(
         if interval_last is not None:
             last = interval_last
         elif task["until_date"]:
-            last = _last_for_until(first, date.fromisoformat(task["until_date"]), task["window_start"], days, timezone)
+            last = _last_for_until(
+                first, date.fromisoformat(task["until_date"]), task["window_start"], days, timezone,
+                (task["every_minutes"], task["window_start"], task["window_end"]),
+            )
         elif task["times"] is not None:
             last = _last_for_interval_times(
                 first, task["local_time"], days, timezone,
                 (task["every_minutes"], task["window_start"], task["window_end"]),
-                task["times"] - task.get("occurrences", 0),
+                task["times"] - task.get("occurrences", 0) - task.get("passed", 0),
             )
         else:
             last = None
@@ -343,7 +374,8 @@ def _confirmation(
     last = (
         _last_for_until(first, date.fromisoformat(task["until_date"]), task["local_time"], days, timezone)
         if task["until_date"] else
-        _last_for_times(first, days, task["times"]) if task["times"] is not None else None
+        _last_for_times(first, days, task["times"], task.get("occurrences", 0) + task.get("passed", 0))
+        if task["times"] is not None else None
     ) if days is not None else None
     if days is None or last == first:
         return msg(
@@ -359,6 +391,8 @@ def _confirmation(
 
 
 def _interval_text(minutes: int, language: str) -> str:
+    if minutes == 1:
+        return msg("task_every_minute", language)
     if minutes == 60:
         return msg("task_every_hour", language)
     if minutes > 60 and minutes % 60 == 0:
@@ -366,10 +400,16 @@ def _interval_text(minutes: int, language: str) -> str:
     return msg("task_every_minutes", language, minutes=minutes)
 
 
+def _every_for_model(minutes: int, unit: str = "minutes") -> str:
+    return msg("task_every_minute", "en") if minutes == 1 else f"every {minutes} {unit}"
+
+
 def recount_confirmations(
-    db_path: str, user_id: int, language: str, timezone: str, confirmations: dict[int, str]
+    db_path: str, user_id: int, language: str, timezone: str, confirmations: dict[int, str],
+    now: datetime | None = None,
 ) -> None:
     """Refresh confirmations against the user's active tasks at the end of a turn."""
+    now = now or datetime.now(dt_timezone.utc)
     active = get_active_tasks(db_path, user_id)
     active_by_id = {task["id"]: task for task in active}
     for task_id in list(confirmations):
@@ -377,6 +417,8 @@ def recount_confirmations(
         if task is None:
             del confirmations[task_id]
         else:
+            if task.get("days"):
+                task = _catch_up({**task, "timezone": timezone}, now)
             confirmations[task_id] = _confirmation(task, language, timezone, len(active))
 
 
@@ -392,10 +434,18 @@ def schedule_reminder(
         return _refuse(session.user_id, "empty", "the text is empty.")
     if len(text) > MAX_TASK_CHARS:
         return _refuse(session.user_id, "too_long", f"the text is longer than {MAX_TASK_CHARS} characters.")
-    if (every_minutes is None) != (window_end is None):
-        return _refuse(session.user_id, "interval_incomplete", "`every_minutes` and `window_end` go together: give both or neither.")
+    if (window_end is not None and every_minutes is None) or (
+        every_minutes is not None and window_end is None and times is None
+    ):
+        return _refuse(
+            session.user_id, "interval_incomplete",
+            "`window_end` goes only with `every_minutes`, and `every_minutes` needs `window_end` or `times`.",
+        )
     if every_minutes is not None and (isinstance(every_minutes, bool) or not isinstance(every_minutes, int) or every_minutes < MIN_INTERVAL_MINUTES):
-        return _refuse(session.user_id, "interval_too_short", "`every_minutes` must be a whole number of minutes, 15 or more.")
+        return _refuse(
+            session.user_id, "interval_too_short",
+            f"`every_minutes` must be a whole number of minutes, {MIN_INTERVAL_MINUTES} or more.",
+        )
     interval = every_minutes is not None
     now = now if now is not None else datetime.now(dt_timezone.utc)
     try:
@@ -414,7 +464,7 @@ def schedule_reminder(
         return _refuse(session.user_id, "days_empty", "`days` is empty: leave it out for a reminder sent once.")
     if days is not None and any(not isinstance(item, str) or item not in DAY_NAMES for item in days):
         return _refuse(session.user_id, "unknown_day", "`days` may hold only mon, tue, wed, thu, fri, sat, sun.")
-    if times is not None and times < 1:
+    if times is not None and (isinstance(times, bool) or not isinstance(times, int) or times < 1):
         return _refuse(session.user_id, "times_below_one", "`times` must be 1 or more.")
     if for_days is not None and days is None:
         return _refuse(session.user_id, "for_days_without_days", "`for_days` needs `days`; a reminder sent once has no end.")
@@ -439,6 +489,18 @@ def schedule_reminder(
     window_start = when.strip()[11:] if interval else None
     stored_end = None
     if interval:
+        if window_end is None:
+            if times == 1:
+                return _refuse(
+                    session.user_id, "window_too_short",
+                    "`every_minutes` with `times` 1 is a single send: schedule a plain reminder, with no `every_minutes` and no `days`.",
+                )
+            window_end = run_end(window_start, every_minutes, times)
+            if window_end is None:
+                return _refuse(
+                    session.user_id, "run_past_midnight",
+                    f"`every_minutes` {every_minutes}, `times` {times} from {window_start} would end past 23:59 on the clock; a window ends on the day it starts. Ask the user for fewer times or a shorter interval.",
+                )
         try:
             if not isinstance(window_end, str) or not re.fullmatch(r"\d{2}:\d{2}", window_end):
                 raise ValueError
@@ -455,6 +517,11 @@ def schedule_reminder(
             return _refuse(
                 session.user_id, "window_too_short",
                 f"every {every_minutes} minutes from {window_start} to {window_end} fits only one time. Ask the user for a longer window or a shorter interval.",
+            )
+        if len(grid) > MAX_SENDS_A_DAY:
+            return _refuse(
+                session.user_id, "too_many_a_day",
+                f"`every_minutes` {every_minutes} from {window_start} to {window_end} sends {len(grid)} times a day; a series sends at most {MAX_SENDS_A_DAY} times a day. Ask the user for a longer interval, a shorter window or fewer times.",
             )
     local = due_at.astimezone(ZoneInfo(timezone))
     if days is None:
@@ -484,10 +551,10 @@ def schedule_reminder(
                     session.user_id, "until_before_first",
                     f"`until` {until} is before the first time it would be sent, {first:%Y-%m-%d}. Ask the user for a later end date.",
                 )
-            last = _last_for_until(first, until_day, local_time, stored_days, timezone) if until_day else (
+            last = _last_for_until(first, until_day, local_time, stored_days, timezone, window) if until_day else (
                 _last_for_interval_times(first, local_time, stored_days, timezone, window, times)
                 if interval and times is not None else
-                _last_for_times(first, stored_days, times) if times is not None else None
+                _last_for_times(first, stored_days, times, 0) if times is not None else None
             )
         except OverflowError:
             return _refuse(session.user_id, "too_far", "the last time it would be sent falls after 9999-12-31.")
@@ -506,8 +573,10 @@ def schedule_reminder(
         "until_date": until, "times": times, "every_minutes": every_minutes,
         "window_start": window_start, "window_end": stored_end,
     }
-    stored_task = next((task for task in get_active_tasks(db_path, session.user_id) if task["id"] == task_id), None) if interval and not created else None
+    stored_task = next((task for task in get_active_tasks(db_path, session.user_id) if task["id"] == task_id), None) if not created else None
     if stored_task is not None:
+        if stored_task.get("days"):
+            stored_task = _catch_up({**stored_task, "timezone": timezone}, now)
         confirmation_task = stored_task
     confirmations[task_id] = _confirmation(
         confirmation_task, session.language, timezone, active,
@@ -522,10 +591,34 @@ def schedule_reminder(
             f", {confirmation_task['times']} times" if confirmation_task["times"] is not None else ""
         )
         prefix = f"Scheduled task [{task_id}]" if created else f"{ALREADY_SCHEDULED}[{task_id}]"
+        if not created and stored_task is not None and datetime.strptime(confirmation_task["due_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt_timezone.utc) <= now:
+            due = datetime.strptime(confirmation_task["due_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt_timezone.utc)
+            after_day, after_due = next_occurrence(
+                date.fromisoformat(confirmation_task["local_date"]), confirmation_task["local_time"],
+                confirmation_task["days"], timezone,
+                (confirmation_task["every_minutes"], confirmation_task["window_start"], confirmation_task["window_end"]),
+            )
+            after_time = after_due.astimezone(ZoneInfo(timezone)).strftime("%H:%M")
+            last = (
+                confirmation_task["times"] is not None
+                and confirmation_task.get("occurrences", 0) + confirmation_task.get("passed", 0) + 1 >= confirmation_task["times"]
+            ) or bool(confirmation_task["until_date"] and after_day > date.fromisoformat(confirmation_task["until_date"]))
+            late = ", late" if now - due > timedelta(minutes=LATE_AFTER_MINUTES) else ""
+            end_rule = f", until {confirmation_task['until_date']}" if confirmation_task["until_date"] else (
+                f", {confirmation_task['times']} times" if confirmation_task["times"] is not None else ""
+            )
+            sent = f"{confirmation_task['local_date']} {confirmation_task['local_time']} local time is sent now{late}"
+            following = f", then next on {after_day} {after_time} local time"
+            ending = f", the last send{end_rule}" if last else f"{following}{end_rule}"
+            return (
+                f"{prefix} repeating {_every_for_model(confirmation_task['every_minutes'])} from "
+                f"{confirmation_task['window_start']} to {confirmation_task['window_end']} on {confirmation_task['days']}, "
+                f"{sent}{ending}; nothing new was stored. The code adds the confirmation to your reply."
+            )
         action = "first" if created else "next"
         extra = "" if created else "; nothing new was stored"
         return (
-            f"{prefix} repeating every {confirmation_task['every_minutes']} minutes from "
+            f"{prefix} repeating {_every_for_model(confirmation_task['every_minutes'])} from "
             f"{confirmation_task['window_start']} to {confirmation_task['window_end']} on {confirmation_task['days']}, "
             f"{action} on {confirmation_task['local_date']} {confirmation_task['local_time']} local time{end}{extra}. "
             "The code adds the confirmation to your reply."
@@ -548,8 +641,9 @@ def end_with_confirmations(reply: str, confirmations: dict[int, str]) -> str:
 
 def claim_due(db_path: str, channel: str, now: datetime, key: str | None = None) -> list[dict]:
     """Claim this channel's due reminders and drop tasks whose destination was unlinked."""
+    kept = tuple(_unrecorded.copy())
     tasks = claim_due_tasks(
-        db_path, channel, _stamp(now), _stamp(now - timedelta(minutes=CLAIM_STALE_MINUTES)), key
+        db_path, channel, _stamp(now), _stamp(now - timedelta(minutes=CLAIM_STALE_MINUTES)), key, excluded=kept
     )
     owned = []
     for task in tasks:
@@ -589,6 +683,37 @@ def count_refusal(db_path: str, task: dict, now: datetime) -> int | None:
     return count_task_refusal(db_path, task["id"], MAX_SEND_ATTEMPTS, _stamp(now))
 
 
+def refusal_status(attempts: int | None) -> str:
+    """Format the journal status for a counted refusal."""
+    if attempts is None:
+        return "released"
+    if attempts >= MAX_SEND_ATTEMPTS:
+        return f"dropped after {MAX_SEND_ATTEMPTS} refusals"
+    return f"refusal {attempts} of {MAX_SEND_ATTEMPTS}, released"
+
+
+def keep_unrecorded(task: dict, text: str, now: datetime, error: Exception) -> None:
+    """Keep a sent reminder for its next record attempt and log the failure."""
+    _unrecorded[task["id"]] = (task, text, now)
+    logger.warning(
+        f"schedule: user {task['user_id']} — task {task['id']} sent, not recorded, "
+        f"{type(error).__name__}; claim kept, retried next pass"
+    )
+
+
+def kept_unrecorded(channel: str, key: str | None = None) -> list[tuple[dict, str, datetime]]:
+    """Return kept sends for a channel and optional destination key."""
+    return [
+        entry for entry in _unrecorded.values()
+        if entry[0]["channel"] == channel and (key is None or entry[0]["key"] == key)
+    ]
+
+
+def forget_unrecorded(task_id: int) -> None:
+    """Remove a kept send after its record succeeds."""
+    _unrecorded.pop(task_id, None)
+
+
 def _late_text(task: dict) -> str:
     weekday = WEEKDAYS[task["language"]][date.fromisoformat(task["local_date"]).weekday()]
     return msg("task_late", task["language"], weekday=weekday, time=task["local_time"], text=task["text"])
@@ -617,7 +742,9 @@ def record_delivery(db_path: str, sessions: dict, task: dict, text: str, now: da
             )
             finished = bool(task.get("until_date") and next_day > date.fromisoformat(task["until_date"]))
         if finished:
-            changed, message_id = finish_task(db_path, task["id"], _stamp(now), message=text, occurrences=sent)
+            changed, message_id = finish_task(
+                db_path, task["id"], _stamp(now), message=text, occurrences=sent,
+            )
         else:
             next_time = next_due.astimezone(ZoneInfo(timezone)).strftime("%H:%M") if window else None
             changed, message_id = advance_task(

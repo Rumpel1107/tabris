@@ -13,10 +13,13 @@ from core.zones import require_zone_tables
 from core.onboarding import advance_onboarding
 from core.prompt import history_entry, load_persona
 from core.schedule import (
-    MAX_SEND_ATTEMPTS,
     claim_due,
     count_refusal,
+    forget_unrecorded,
+    keep_unrecorded,
+    kept_unrecorded,
     record_delivery,
+    refusal_status,
     reminder_text,
 )
 from core.session import get_or_create_session
@@ -36,6 +39,7 @@ client = discord.Client(intents=intents)
 _locks = {}
 DELIVERY_PASS_SECONDS = 30
 _sending: set[asyncio.Task] = set()
+_retrying: set[int] = set()
 _delivery = None
 
 
@@ -59,51 +63,64 @@ async def _send_dm(key: str, text: str) -> None:
 
 
 async def _deliver(db_path: str, sessions: dict, task: dict, now: datetime) -> None:
-    text = reminder_text(task, now)
+    text = None
     try:
+        text = reminder_text(task, now)
         await asyncio.wait_for(_send_dm(task["key"], text), DELIVERY_PASS_SECONDS)
     except Exception as error:
         try:
-            if isinstance(error, (discord.Forbidden, discord.NotFound)):
+            if text is None or isinstance(error, (discord.Forbidden, discord.NotFound)):
                 attempts = await asyncio.to_thread(count_refusal, db_path, task, now)
-                if attempts is None:
-                    release_status = "released"
-                elif attempts >= MAX_SEND_ATTEMPTS:
-                    release_status = f"dropped after {MAX_SEND_ATTEMPTS} refusals"
-                else:
-                    release_status = f"refusal {attempts} of {MAX_SEND_ATTEMPTS}, released"
+                release_status = refusal_status(attempts)
             else:
                 await asyncio.to_thread(release_task, db_path, task["id"])
                 release_status = "released"
         except Exception:
             release_status = "release failed, claim kept"
+        outcome = "not shown" if text is None else "not sent"
         logger.warning(
-            f"schedule: user {task['user_id']} — task {task['id']} not sent, "
+            f"schedule: user {task['user_id']} — task {task['id']} {outcome}, "
             f"{type(error).__name__}; {release_status}"
         )
         return
     try:
         await _run_locked(task["key"], record_delivery, db_path, sessions, task, text, now)
     except Exception as error:
-        logger.warning(
-            f"schedule: user {task['user_id']} — task {task['id']} sent, not recorded, "
-            f"{type(error).__name__}; claim kept"
-        )
+        keep_unrecorded(task, text, now, error)
+
+
+async def _retry_record(db_path: str, sessions: dict, task: dict, text: str, sent_at: datetime) -> None:
+    try:
+        await _run_locked(task["key"], record_delivery, db_path, sessions, task, text, sent_at)
+    except Exception as error:
+        keep_unrecorded(task, text, sent_at, error)
+    else:
+        forget_unrecorded(task["id"])
+    finally:
+        _retrying.discard(task["id"])
+
+
+def _start(work) -> asyncio.Task:
+    task = asyncio.create_task(work)
+    _sending.add(task)
+    task.add_done_callback(_sending.discard)
+    return task
 
 
 async def delivery_pass(
     db_path: str, sessions: dict, now: datetime | None = None
 ) -> list[asyncio.Task]:
-    """Claim due Discord reminders and start their sends without waiting for them."""
+    """Claim due Discord reminders and start their sends and the retries of kept records without waiting for them."""
     if now is None:
         now = datetime.now(timezone.utc)
-    tasks = await asyncio.to_thread(claim_due, db_path, "discord", now)
     sending: list[asyncio.Task] = []
+    for task, text, sent_at in kept_unrecorded("discord"):
+        if task["id"] not in _retrying:
+            _retrying.add(task["id"])
+            sending.append(_start(_retry_record(db_path, sessions, task, text, sent_at)))
+    tasks = await asyncio.to_thread(claim_due, db_path, "discord", now)
     for task in tasks:
-        delivery = asyncio.create_task(_deliver(db_path, sessions, task, now))
-        _sending.add(delivery)
-        delivery.add_done_callback(_sending.discard)
-        sending.append(delivery)
+        sending.append(_start(_deliver(db_path, sessions, task, now)))
     return sending
 
 

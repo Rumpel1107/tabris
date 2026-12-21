@@ -11,7 +11,16 @@ from core.conversation import route_message, safe_handle_turn
 from core.db import find_user_by_key, get_messages, get_user, init_db
 from core.onboarding import advance_onboarding
 from core.prompt import history_entry, load_persona
-from core.schedule import claim_due, record_delivery, reminder_text
+from core.schedule import (
+    claim_due,
+    count_refusal,
+    forget_unrecorded,
+    keep_unrecorded,
+    kept_unrecorded,
+    record_delivery,
+    refusal_status,
+    reminder_text,
+)
 from core.session import get_or_create_session
 from core.version import describe
 from core.zones import require_zone_tables
@@ -23,6 +32,13 @@ def deliver_due(db_path: str, sessions: dict, key: str, now: datetime | None = N
     """Print this terminal's due reminders and record each one."""
     if now is None:
         now = datetime.now(timezone.utc)
+    for task, text, sent_at in kept_unrecorded("cli", key):
+        try:
+            record_delivery(db_path, sessions, task, text, sent_at)
+        except Exception as error:
+            keep_unrecorded(task, text, sent_at, error)
+        else:
+            forget_unrecorded(task["id"])
     try:
         tasks = claim_due(db_path, "cli", now, key=key)
     except Exception:
@@ -32,19 +48,17 @@ def deliver_due(db_path: str, sessions: dict, key: str, now: datetime | None = N
         try:
             text = reminder_text(task, now)
         except Exception as error:
-            logger.warning(
-                f"schedule: user {task['user_id']} — task {task['id']} not shown, "
-                f"{type(error).__name__}; claim kept"
-            )
+            try:
+                status = refusal_status(count_refusal(db_path, task, now))
+            except Exception:
+                status = "release failed, claim kept"
+            logger.warning(f"schedule: user {task['user_id']} — task {task['id']} not shown, {type(error).__name__}; {status}")
             continue
         print(text)
         try:
             record_delivery(db_path, sessions, task, text, now)
         except Exception as error:
-            logger.warning(
-                f"schedule: user {task['user_id']} — task {task['id']} sent, not recorded, "
-                f"{type(error).__name__}; claim kept"
-            )
+            keep_unrecorded(task, text, now, error)
 
 
 # --- Channel identity ---

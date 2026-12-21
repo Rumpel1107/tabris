@@ -118,7 +118,7 @@ Slice 1 goes first: it carries the SDK pin and the deadline, which could invalid
 
 ## State
 
-**Next, first:** every slice built and both reviews run, Gitleaks clean over 209 commits; no code correction. The owner commits and tags `v0.4.1`, deploys it with `tools/remote.sh`, and checks AC9 on Discord: the journal names `api.anthropic.com`. Spent 0.35 of 0.60; month 15.87 of 20.
+**Next, first:** `v0.4.1` in service since 2026-12-20 15:46 UTC (commit `3e63ea2`; the first deploy stopped on `ANTHROPIC_API_KEY` missing from `/opt/tabris/tabris.env`, added by the owner). AC9 met: the journal from 15:46 to 16:46 UTC holds 10 calls to `api.anthropic.com`, all 200, no error, Discord turns answered; forced choices sent as `auto` (AC4) — read by the agent over SSH, 2026-12-20. Next: the few days' comparison with DeepSeek, and the close. Spent 0.35 of 0.60; month 15.87 of 20.
 
 **Earlier:** a second probe at `medium`, through a throwaway script adding `output_config`, gave 24/24, slowest 5.4 s, 286,413 in (253,401 cache reads), 11,373 out; a 400 on a bogus effort proved the field reaches the API. Spent 0.15 of 0.60; month 15.37 of 20.
 
