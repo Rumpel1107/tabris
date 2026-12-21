@@ -45,6 +45,8 @@ Its instruction lives in `distillation_prompt` in `core/memory_manager.py`, and 
 
 `SCHEDULE_TASK_TOOL` lives in `core/schedule.py`, and `tools/probe_schedule.py` sends it with the persona, the system prompt and `TURN_TOOLS` as a turn does, to `general`'s first two models, 3 runs a case. `--tool-file PATH` sends a candidate instead: a JSON object of the same shape. Each run is a whole turn, every round answered by the real reminder code on a scratch database; every case passes on one `schedule_task` call over the whole turn whose arguments, `text` aside, equal its expected ones. A case marked `stored` — a series given by a count with no end hour — also requires exactly one stored series with the expected interval and count. The wording passes when every run of every case passes on both models. A change to the description or to the `general` roster runs it; every new miss becomes a case of its lot.
 
+A case marked `no_call` — a request Tabris cannot yet carry out, as a message composed at an hour — passes on no `schedule_task` call over the whole turn and nothing stored; its reply is printed on every run that ends in one, for the session to read.
+
 ```
 ~/.venvs/tabris/bin/python -m tools.probe_schedule [--tool-file PATH] [--pause SECONDS] [--model provider:model ...]
 ```

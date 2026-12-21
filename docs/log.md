@@ -12,6 +12,8 @@
 
 | Date | Entry |
 |---|---|
+| 2026-12-21 | Aligned with the method |
+| 2026-12-20 | Aligned with the method |
 | 2026-12-16 | Aligned with the method |
 | 2026-12-16 | v0.3.0 in service; item 39's first Goal closed: scheduled reminders |
 | 2026-12-14 | v0.2.10 in service; item 66's Goal closed: facts by relevance |
@@ -88,6 +90,10 @@
 | 2026-06-24 to 2026-06-26 | The router stops matching keywords, and the database gets a foundation |
 | 2026-06 | Zero local-model dependency (the pivot away from Ollama) |
 | Before 2026-06-24 | Memory becomes a real database |
+
+## 2026-12-21 — Aligned with the method
+
+Up to 18ba781, 3 rule commits read. What a test starts listens on loopback only, checked by the method's tools: Tabris's tests start no container or listener, nothing to change. A slice is now designed by `tools/design_loop.workflow.js`, its predecessor `tools/slice.workflow.js` deleted: no Tabris file names either.
 
 ## 2026-12-20 — Aligned with the method
 

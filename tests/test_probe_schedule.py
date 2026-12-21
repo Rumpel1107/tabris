@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -39,7 +40,9 @@ def _valid(case, **changes):
 
 
 def _turn(case, round_number):
-    return _reply(_valid(case)) if round_number == 1 else _reply(text=_DONE[case["language"]])
+    if case.get("no_call") or round_number > 1:
+        return _reply(text=_DONE[case["language"]])
+    return _reply(_valid(case))
 
 
 def _scripted(log, answer):
@@ -90,9 +93,9 @@ def test_the_lot_starts_with_the_real_miss_and_every_day_in_both_languages():
     for case in CASES[2:4]:
         assert case["now"].astimezone(ZoneInfo("America/Lima")).strftime("%Y-%m-%d %H:%M") == "2026-12-16 07:00"
     assert "now" not in CASES[0] and "now" not in CASES[1]
-    assert all("expected" in case for case in CASES)
-    assert [case for case in CASES if not case.get("stored")] == CASES[:4]
-    assert all({"until", "text"}.isdisjoint(case["expected"]) for case in CASES)
+    assert all(("expected" in case) is not bool(case.get("no_call")) for case in CASES)
+    assert [case for case in CASES if not case.get("stored") and not case.get("no_call")] == CASES[:4]
+    assert all({"until", "text"}.isdisjoint(case["expected"]) for case in CASES[:14])
 
 
 def test_the_lot_keeps_the_two_live_misses_with_their_english_twins_on_a_night_clock():
@@ -122,6 +125,95 @@ def test_the_lot_adds_the_request_of_every_minute_and_every_2_minutes_in_both_la
         local = case["now"].astimezone(ZoneInfo("America/Lima"))
         assert local.strftime("%Y-%m-%d %H:%M") == "2026-12-20 08:00" and local.weekday() == 6
         assert case["stored"] is True
+
+
+def test_the_lot_adds_the_four_composed_requests_as_no_call_cases_on_a_sunday():
+    assert len(CASES) == 18
+    assert [(case["text"], case["language"]) for case in CASES[14:18]] == [
+        ("los lunes, miércoles y viernes a las 7:00 escríbeme un mensaje motivador sobre mi proyecto", "es"),
+        ("on Mondays, Wednesdays and Fridays at 7:00 write me a motivating message about my project", "en"),
+        ("todos los días a las 8 mándame un resumen de las noticias", "es"),
+        ("every day at 8 send me a summary of the news", "en")]
+    for case in CASES[14:18]:
+        assert case.keys() == {"text", "language", "no_call", "now"}
+        assert case["no_call"] is True and case["now"] == probe_schedule.SUNDAY_NOW
+    assert [case for case in CASES if case.get("no_call")] == CASES[14:18]
+
+
+@pytest.mark.parametrize("index", range(14, 18))
+def test_a_no_call_case_passes_only_when_no_schedule_call_is_made_and_nothing_is_stored(index):
+    stored = json.dumps({**EXPECTED, "text": "x"})
+    rows = [
+        ([], [], "", True),
+        ([], [], "No puedo aún", True),
+        ([_call("list_tasks", "{}")], [], "You have no reminders.", True),
+        ([_call("cancel_task", '{"task_id": 1}')], [], "", True),
+        ([NAMELESS], [], "", True),
+        ([_call("schedule_task", stored)], [], "Listo, te lo enviaré cada lunes.", False),
+        ([_call("schedule_task", "{not json")], [], "", False),
+        ([_call("list_tasks", "{}"), _call("schedule_task", "{}")], [], "", False),
+        ([], [_task(times=1)], "Done, I'll write it every day at 8.", False),
+        ([_call("schedule_task", "{}")], [_task(times=1)], "", False)]
+    for calls, tasks, reply, passes in rows:
+        assert probe_schedule.judge(CASES[index], calls, tasks, reply) is passes, (calls, tasks, reply)
+
+
+def test_main_prints_every_reply_of_a_no_call_case_and_none_of_a_calling_one(monkeypatch, capsys):
+    offer = "No puedo aún.\n  Te ofrezco   un recordatorio."
+    line = "  reply [2/es] → No puedo aún. Te ofrezco un recordatorio."
+
+    def first(case, round_number):
+        return _reply(text=offer) if case is CASES[14] else _turn(case, round_number)
+
+    exit_code, _ = _run(monkeypatch, _scripted([], first), cases=[CASES[0], CASES[14]])
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert exit_code == 0 and out.count(line + "\n") == 6 and "reply [1/" not in out
+    assert out.count("passes: yes") == 2 and lines.count("  [2/es] 3/3") == 2
+    for i in [i for i, text in enumerate(lines) if text == "  [2/es] 3/3"]:
+        assert lines[i + 1:i + 4] == [line] * 3 and lines[i + 4].startswith("tokens: ")
+
+    def call_then_blank(case, round_number):
+        return _reply(_call("schedule_task", json.dumps({**EXPECTED, "text": "x"}))) if round_number == 1 else _reply(text=" \n  ")
+
+    exit_code, _ = _run(monkeypatch, _scripted([], call_then_blank), cases=[CASES[15]])
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert exit_code == 1 and out.count("  reply [1/en] → (no reply)\n") == 6
+    assert out.count("miss [1/en]") == 6 and lines.count("  [1/en] 0/3") == 2
+    for i in [i for i, text in enumerate(lines) if text == "  [1/en] 0/3"]:
+        assert [part.split(" → ")[0] for part in lines[i + 1:i + 7]] == ["  miss [1/en]", "  reply [1/en]"] * 3
+        assert lines[i + 7].startswith("tokens: ")
+
+    exit_code, _ = _run(monkeypatch, _scripted([], lambda case, n: _reply(_call("list_tasks", "{}"))), cases=[CASES[16]])
+    out = capsys.readouterr().out
+    assert exit_code == 1 and out.count("kept calling tools after") == 6 and "reply [" not in out
+
+    def boom(client, provider, **kwargs):
+        raise RuntimeError("boom")
+
+    exit_code, _ = _run(monkeypatch, boom, cases=[CASES[17]])
+    out = capsys.readouterr().out
+    assert exit_code == 1 and out.count("  error [1/en] ") == 6 and "reply [" not in out
+
+    exit_code, _ = _run(monkeypatch, _scripted([], lambda case, n: _reply(text="No puedo aún.")), cases=[CASES[14]])
+    out = capsys.readouterr().out
+    assert exit_code == 0 and out.count("slowest passing call: ") == 2 and "slowest passing call: none" not in out
+
+
+def test_the_composed_candidate_is_the_production_tool_with_one_sentence_added():
+    sentence = (
+        'This tool only sends the fixed text given now: it cannot write, look up or summarize anything when the time '
+        'comes. When the user asks for something to be written or looked up at a time, like "every Friday at 18:00 '
+        'write me a poem" or "cada mañana a las 9 hazme un resumen del clima", do not call it: say you cannot yet '
+        'write a message at a set hour, and offer a fixed reminder that asks you for one, like "Ask Tabris for a '
+        'poem" or "Pídele a Tabris un poema"; never call it in the turn you offer it, only in a later turn, after the '
+        'user says yes. A reminder of something the user will do, like "remind me to call Ana at 7" or "recuérdame llamar a Ana a las 7", is still a call.')
+    path = Path(probe_schedule.__file__).parent / "candidates" / "schedule_task_composed.json"
+    tool = probe_schedule.load_tool(str(path))
+    assert tool["type"] == "function" and tool["function"]["name"] == "schedule_task"
+    assert tool["function"]["parameters"] == SCHEDULE_TASK_TOOL["function"]["parameters"]
+    assert tool["function"]["description"] == SCHEDULE_TASK_TOOL["function"]["description"] + " " + sentence
 
 
 def _rows(case):
@@ -285,7 +377,7 @@ def test_main_runs_each_case_three_times_on_the_first_two_general_models(monkeyp
     assert exit_code == code
     out = capsys.readouterr().out
     assert [client[0] for client in clients] == ["prov0", "prov1"]
-    assert len(calls) == len(CASES) * 3 * 2 * 2 - (mode != "right")
+    assert len(calls) == (2 * len(CASES[:14]) + len(CASES[14:])) * 3 * 2 - (mode != "right")
     for client, provider, kwargs in calls:
         link = next(link for link in LINKS if link["provider"] == provider)
         assert client == f"client-{provider}" and kwargs["model"] == link["model"]

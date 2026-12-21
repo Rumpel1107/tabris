@@ -41,6 +41,10 @@ CASES = [
     {"text": "remind me to check the oven every minute, 3 times, from 10:00", "language": "en", "expected": {"when": "2026-12-20 10:00", "days": ["sun"], "every_minutes": 1, "times": 3}, "now": SUNDAY_NOW, "stored": True},
     {"text": "recuérdame revolver la sopa cada 2 minutos, 3 veces, desde las 12:30", "language": "es", "expected": {"when": "2026-12-20 12:30", "days": ["sun"], "every_minutes": 2, "times": 3}, "now": SUNDAY_NOW, "stored": True},
     {"text": "remind me to stir the soup every 2 minutes, 3 times, from 12:30", "language": "en", "expected": {"when": "2026-12-20 12:30", "days": ["sun"], "every_minutes": 2, "times": 3}, "now": SUNDAY_NOW, "stored": True},
+    {"text": "los lunes, miércoles y viernes a las 7:00 escríbeme un mensaje motivador sobre mi proyecto", "language": "es", "no_call": True, "now": SUNDAY_NOW},
+    {"text": "on Mondays, Wednesdays and Fridays at 7:00 write me a motivating message about my project", "language": "en", "no_call": True, "now": SUNDAY_NOW},
+    {"text": "todos los días a las 8 mándame un resumen de las noticias", "language": "es", "no_call": True, "now": SUNDAY_NOW},
+    {"text": "every day at 8 send me a summary of the news", "language": "en", "no_call": True, "now": SUNDAY_NOW},
 ]
 
 
@@ -84,7 +88,9 @@ def turn_payload(case: dict, persona: str) -> list[dict]:
 
 
 def judge(case: dict, calls: list, tasks=(), reply="") -> bool:
-    """Check one call's arguments and any required stored series."""
+    """Check one call's arguments and any required stored series, or that a no-call case made none."""
+    if case.get("no_call"):
+        return not any(getattr(getattr(item, "function", None), "name", None) == "schedule_task" for item in calls) and not tasks
     try:
         call = next(call for call in calls if call.function.name == "schedule_task")
     except (AttributeError, StopIteration, TypeError, ValueError):
@@ -223,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
                     if calls and reply:
                         detail += f" · {describe([], reply)}"
                     failures.append(f"  miss [{index}/{case['language']}] → {detail}")
+                if case.get("no_call") and not exhausted:
+                    failures.append(f"  reply [{index}/{case['language']}] → {' '.join(reply.split()) or '(no reply)'}")
             print(f"  [{index}/{case['language']}] {passed}/{RUNS}")
             for failure in failures: print(failure)
             link_passed = link_passed and passed == RUNS

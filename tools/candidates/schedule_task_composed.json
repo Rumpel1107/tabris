@@ -1,0 +1,60 @@
+{
+  "type": "function",
+  "function": {
+    "name": "schedule_task",
+    "description": "Schedule ONE reminder that is sent to the user once, repeated on chosen weekdays at the same local time, or repeated every N minutes inside a daily time window. Use it ONLY when the user asks to be reminded of something. `when` is the user's local time, in the same zone as the time stamp at the start of each user message, written YYYY-MM-DD HH:MM with no offset: work it out from that stamp. For a repeated reminder, `when` is its first time; for one every N minutes, `when` is the first day at the window's start, even if that hour has already passed today. A request like \"every 45 minutes from 9 to 20\" or \"cada 45 minutos de 9 a 20\" is ONE call with every_minutes and window_end, never one call per time. A request with a count and no end hour, like \"every 3 minutes, 4 times, from 9:00\" or \"cada 3 minutos, 4 veces, desde las 9:00\", is ONE call with every_minutes and times and no window_end: never work out an end hour yourself. For a run inside one day, days is that day alone. For \"during N days\" or \"for N weeks\" give for_days (2 weeks = 14) and never work out an end date yourself; use until only for a date the user names. This tool only sends the fixed text given now: it cannot write, look up or summarize anything when the time comes. When the user asks for something to be written or looked up at a time, like \"every Friday at 18:00 write me a poem\" or \"cada mañana a las 9 hazme un resumen del clima\", do not call it: say you cannot yet write a message at a set hour, and offer a fixed reminder that asks you for one, like \"Ask Tabris for a poem\" or \"Pídele a Tabris un poema\"; never call it in the turn you offer it, only in a later turn, after the user says yes. A reminder of something the user will do, like \"remind me to call Ana at 7\" or \"recuérdame llamar a Ana a las 7\", is still a call.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What to remind the user of, in the user's own words and language"
+        },
+        "when": {
+          "type": "string",
+          "description": "The user's local date and time, YYYY-MM-DD HH:MM, after now; for an every-N-minutes reminder, the window's start on its first day"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ]
+          },
+          "description": "Weekdays it repeats on; all seven for every day. Leave it out for a reminder sent once. Required with every_minutes."
+        },
+        "every_minutes": {
+          "type": "integer",
+          "description": "Repeat every this many minutes (1 or more) inside the daily window, from when's time. Only with days, and with window_end or times."
+        },
+        "window_end": {
+          "type": "string",
+          "description": "The local time the daily window ends, HH:MM, as the user said it. Only with every_minutes; leave it out when the user gives a count of sends and no end hour."
+        },
+        "for_days": {
+          "type": "integer",
+          "description": "How many days the reminder lasts, counted from its first day, when the user says during N days or for N weeks. Only with days, never with until or times."
+        },
+        "until": {
+          "type": "string",
+          "description": "The last local date it may be sent, YYYY-MM-DD, inclusive, only when the user names that date. Only with days, never with times or for_days."
+        },
+        "times": {
+          "type": "integer",
+          "description": "How many times it is sent in all, across all its days, only when the user gives a count of sends. Only with days, never with until or for_days."
+        }
+      },
+      "required": [
+        "text",
+        "when"
+      ]
+    }
+  }
+}
