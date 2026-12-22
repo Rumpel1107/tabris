@@ -8,6 +8,9 @@ Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y l
 - Un recordatorio puede repetirse cada minuto, hasta 60 veces al día.
 - Puedes pedir un recordatorio cada tantos minutos un número de veces, sin hora de fin.
 
+### Cambiado
+- Si le pides que escriba algo a una hora, Tabris ahora dice que todavía no puede y te ofrece un recordatorio para pedírselo en ese momento, que solo programa cuando aceptas.
+
 ### Corregido
 - Al pedir de nuevo un recordatorio que se repite, la confirmación dice lo que queda y su último día correcto.
 - Un recordatorio ya no se repite cuando falla guardarlo.

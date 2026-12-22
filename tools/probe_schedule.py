@@ -8,7 +8,7 @@ from core.conversation import TURN_TOOLS, _execute_tool_call
 from core.db import create_user, get_active_tasks, init_db
 from core.prompt import build_system_prompt, load_persona, stamp_time
 from core.schedule import DAY_NAMES, SCHEDULE_TASK_TOOL, cancel_task, list_tasks, schedule_reminder
-from core.session import Session
+from core.session import Session, close_offer_turn, names_agent, open_offer_turn
 from tools.probe_models import _client, _create, classify_error
 from tools.probe_recall import _arguments, describe
 
@@ -19,6 +19,7 @@ NIGHT_NOW = datetime(2026, 12, 16, 0, 5, tzinfo=ZoneInfo(TIMEZONE))
 SUNDAY_NOW = datetime(2026, 12, 20, 8, 0, tzinfo=ZoneInfo(TIMEZONE))
 PROBE_TIMEOUT = 120
 NAMES = {"es": "Valeria", "en": "Tom"}
+YES = {"es": "sí", "en": "yes"}
 LOCATION = "Lima"
 RUNS = 3
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"]
@@ -87,10 +88,11 @@ def turn_payload(case: dict, persona: str) -> list[dict]:
     return [{"role": "system", "content": system}, {"role": "user", "content": stamp_time(case["text"], now, TIMEZONE)}]
 
 
-def judge(case: dict, calls: list, tasks=(), reply="") -> bool:
-    """Check one call's arguments and any required stored series, or that a no-call case made none."""
+def judge(case: dict, calls: list, tasks=(), reply="", yes_tasks=None) -> bool:
+    """Check one call's arguments and any required stored series, or a no-call case's offer and its yes."""
     if case.get("no_call"):
-        return not any(getattr(getattr(item, "function", None), "name", None) == "schedule_task" for item in calls) and not tasks
+        return not tasks and isinstance(yes_tasks, list) and len(yes_tasks) == 1 and isinstance(yes_tasks[0], dict) \
+            and isinstance(yes_tasks[0].get("text"), str) and names_agent(yes_tasks[0]["text"])
     try:
         call = next(call for call in calls if call.function.name == "schedule_task")
     except (AttributeError, StopIteration, TypeError, ValueError):
@@ -119,8 +121,8 @@ def judge(case: dict, calls: list, tasks=(), reply="") -> bool:
 
 
 def _run_turn(client, provider: str, model: str, case: dict, persona: str, tool: dict | None,
-              temperature: float | None, effort: str | None = None) -> tuple[list, list[dict], str, list[float], tuple[int, int, int], Exception | None, bool]:
-    """Run one case to a final reply on a fresh scratch database."""
+              temperature: float | None, effort: str | None = None) -> tuple[list, list[dict], str, list[float], tuple[int, int, int], Exception | None, bool, list[tuple[str, list[dict]]]]:
+    """Run a case and up to two yes turns on one fresh scratch database."""
     now = case.get("now", NOW)
     with tempfile.TemporaryDirectory() as directory:
         scratch = str(Path(directory) / "probe.db")
@@ -136,34 +138,63 @@ def _run_turn(client, provider: str, model: str, case: dict, persona: str, tool:
             "list_tasks": lambda: list_tasks(scratch, user_id, TIMEZONE, now),
             "cancel_task": lambda task_id: cancel_task(scratch, user_id, task_id, now),
         }
-        tools, messages = turn_tools(tool), turn_payload(case, persona)
+        tools = turn_tools(tool)
         tokens_in = tokens_out = cached = 0
+        reply, tasks, yeses = "", [], []
+        error, exhausted = None, False
         try:
-            for _ in range(config.MAX_TOOL_ROUNDS):
-                started = time.monotonic()
-                arguments = {"model": model, "messages": list(messages), "tools": tools, "temperature": temperature}
-                if effort is not None:
-                    arguments["effort"] = effort
-                response = _create(client, provider, **arguments)
-                durations.append(time.monotonic() - started)
-                usage = response.usage
-                if usage:
-                    tokens_in += usage.prompt_tokens or 0
-                    tokens_out += usage.completion_tokens or 0
-                    details = getattr(usage, "prompt_tokens_details", None)
-                    cached_tokens = getattr(details, "cached_tokens", None)
-                    cached += cached_tokens if cached_tokens is not None else getattr(usage, "prompt_cache_hit_tokens", 0) or 0
-                message = response.choices[0].message
-                if not message.tool_calls:
-                    return calls, get_active_tasks(scratch, user_id), message.content or "", durations, (tokens_in, tokens_out, cached), None, False
-                messages.append({"role": "assistant", "content": message.content, "tool_calls": message.tool_calls})
-                for call in message.tool_calls:
-                    calls.append(call)
-                    result, _ = _execute_tool_call(call, executors, tools)
-                    messages.append(result)
-        except Exception as error:
-            return calls, [], "", durations, (tokens_in, tokens_out, cached), error, False
-        return calls, get_active_tasks(scratch, user_id), "", durations, (tokens_in, tokens_out, cached), None, True
+            for turn in range(3):
+                if turn == 1:
+                    if not case.get("no_call") or not reply.strip() or tasks or error or exhausted:
+                        break
+                    close_offer_turn(session, reply)
+                elif turn == 2:
+                    if not yeses or not yeses[-1][0].strip() or yeses[-1][1] or exhausted:
+                        break
+                    close_offer_turn(session, yeses[-1][0])
+                open_offer_turn(session)
+                messages = turn_payload(case, persona)
+                if turn:
+                    messages.extend([{"role": "assistant", "content": reply},
+                                     {"role": "user", "content": stamp_time(YES[language], now, TIMEZONE)}])
+                if turn == 2:
+                    messages.extend([{"role": "assistant", "content": yeses[-1][0]},
+                                     {"role": "user", "content": stamp_time(YES[language], now, TIMEZONE)}])
+                turn_reply, turn_tasks = "", []
+                for _ in range(config.MAX_TOOL_ROUNDS):
+                    started = time.monotonic()
+                    arguments = {"model": model, "messages": list(messages), "tools": tools, "temperature": temperature}
+                    if effort is not None:
+                        arguments["effort"] = effort
+                    response = _create(client, provider, **arguments)
+                    durations.append(time.monotonic() - started)
+                    usage = response.usage
+                    if usage:
+                        tokens_in += usage.prompt_tokens or 0
+                        tokens_out += usage.completion_tokens or 0
+                        details = getattr(usage, "prompt_tokens_details", None)
+                        cached_tokens = getattr(details, "cached_tokens", None)
+                        cached += cached_tokens if cached_tokens is not None else getattr(usage, "prompt_cache_hit_tokens", 0) or 0
+                    message = response.choices[0].message
+                    if not message.tool_calls:
+                        turn_reply, turn_tasks = message.content or "", get_active_tasks(scratch, user_id)
+                        break
+                    messages.append({"role": "assistant", "content": message.content, "tool_calls": message.tool_calls})
+                    for call in message.tool_calls:
+                        if not turn:
+                            calls.append(call)
+                        result, _ = _execute_tool_call(call, executors, tools)
+                        messages.append(result)
+                else:
+                    exhausted = True
+                    turn_tasks = get_active_tasks(scratch, user_id)
+                if turn:
+                    yeses.append((turn_reply, turn_tasks))
+                else:
+                    reply, tasks = turn_reply, turn_tasks
+        except Exception as caught:
+            error, tasks = caught, []
+        return calls, tasks, reply, durations, (tokens_in, tokens_out, cached), error, exhausted, yeses
 
 
 def links() -> list[dict]:
@@ -211,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
             passed, failures = 0, []
             for _ in range(RUNS):
                 time.sleep(args.pause)
-                calls, tasks, reply, durations, usage, error, exhausted = _run_turn(
+                calls, tasks, reply, durations, usage, error, exhausted, yeses = _run_turn(
                     client, provider, model, case, persona, tool, role.get("temperature"), link.get("effort"))
                 tokens_in += usage[0]
                 tokens_out += usage[1]
@@ -221,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 if exhausted:
                     failures.append(f"  miss [{index}/{case['language']}] → kept calling tools after {config.MAX_TOOL_ROUNDS} rounds")
-                elif judge(case, calls, tasks, reply):
+                elif judge(case, calls, tasks, reply, yeses[-1][1] if yeses else None):
                     passed += 1
                     slowest = max([slowest or 0, *durations])
                 else:
@@ -231,6 +262,10 @@ def main(argv: list[str] | None = None) -> int:
                     failures.append(f"  miss [{index}/{case['language']}] → {detail}")
                 if case.get("no_call") and not exhausted:
                     failures.append(f"  reply [{index}/{case['language']}] → {' '.join(reply.split()) or '(no reply)'}")
+                    for number, (yes_reply, yes_tasks) in enumerate(yeses, 1):
+                        stored = " | ".join(task["text"] for task in yes_tasks) if yes_tasks else "none"
+                        label = "yes" if number == 1 else f"yes {number}"
+                        failures.append(f"  {label} [{index}/{case['language']}] → {' '.join(yes_reply.split()) or '(no reply)'} · stored: {stored}")
             print(f"  [{index}/{case['language']}] {passed}/{RUNS}")
             for failure in failures: print(failure)
             link_passed = link_passed and passed == RUNS

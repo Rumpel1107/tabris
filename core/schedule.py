@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
 from core.db import add_scheduled_task, advance_task, cancel_scheduled_task, claim_due_tasks, count_task_refusal, finish_task, get_active_tasks, get_user, set_task_dues
+from core.session import NOT_OFFERED, refuse_unoffered
 from core.strings import MONTHS, WEEKDAYS, WEEKDAYS_PLURAL, msg
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,13 @@ SCHEDULE_TASK_TOOL = {
             "window_end: never work out an end hour yourself. For a run inside one day, days is that day alone. "
             "For \"during N days\" or \"for N weeks\" give for_days (2 weeks = 14) and never work out an end "
             "date yourself; use until only for a date the user names."
+            " This tool only sends the fixed text given now: it cannot write, look up or summarize anything "
+            "when the time comes. When the user asks for something to be written or looked up at a time, "
+            "like \"every Friday at 18:00 write me a poem\" or \"cada mañana a las 9 hazme un resumen del clima\", "
+            "do not call it: say you cannot yet write a message at a set hour, and offer a fixed reminder "
+            "that asks you for one, like \"Ask Tabris for a poem\" or \"Pídele a Tabris un poema\". "
+            "A reminder of something the user will do, like \"remind me to call Ana at 7\" or "
+            "\"recuérdame llamar a Ana a las 7\", is still a call."
         ),
         "parameters": {
             "type": "object",
@@ -434,6 +442,8 @@ def schedule_reminder(
         return _refuse(session.user_id, "empty", "the text is empty.")
     if len(text) > MAX_TASK_CHARS:
         return _refuse(session.user_id, "too_long", f"the text is longer than {MAX_TASK_CHARS} characters.")
+    if refuse_unoffered(session, text):
+        return _refuse(session.user_id, "not_offered", NOT_OFFERED)
     if (window_end is not None and every_minutes is None) or (
         every_minutes is not None and window_end is None and times is None
     ):

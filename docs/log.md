@@ -12,6 +12,7 @@
 
 | Date | Entry |
 |---|---|
+| 2026-12-22 | Aligned with the method |
 | 2026-12-21 | Aligned with the method |
 | 2026-12-20 | Aligned with the method |
 | 2026-12-16 | Aligned with the method |
@@ -90,6 +91,10 @@
 | 2026-06-24 to 2026-06-26 | The router stops matching keywords, and the database gets a foundation |
 | 2026-06 | Zero local-model dependency (the pivot away from Ollama) |
 | Before 2026-06-24 | Memory becomes a real database |
+
+## 2026-12-22 — Aligned with the method
+
+Up to 21ebd5a, 1 rule commit read. A container a test starts keeps no volume once gone: Tabris's tests start no container, nothing to change.
 
 ## 2026-12-21 — Aligned with the method
 

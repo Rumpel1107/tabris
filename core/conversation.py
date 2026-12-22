@@ -18,7 +18,7 @@ from core.prompt import build_system_prompt, FACTS_MARKER, facts_copied, fence_t
 from core.recall import SEARCH_CONVERSATION_TOOL, search_conversation
 from core.search import FailedFetch, TextBudget, web_fetch, web_search
 from core.schedule import ALREADY_SCHEDULED, CANCEL_TASK_TOOL, LIST_TASKS_TOOL, NOT_CANCELLED, NOT_SCHEDULED, SCHEDULE_TASK_TOOL, cancel_task, end_with_confirmations, list_tasks, recount_confirmations, reschedule_for_zone, schedule_reminder
-from core.session import Session
+from core.session import Session, close_offer_turn, open_offer_turn
 from core.strings import MESSAGES, msg
 from core.text import drop_unverifiable_links, find_urls, hosts_of, untraceable_urls
 from core.tool_args import _checked_arguments
@@ -630,6 +630,7 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
     # item 35j: only the user's own words reach the classifier, and anything short of `stable` searches
     verdict = freshness.classify(user_input)
     logger.info(f"freshness: {verdict}")
+    open_offer_turn(session)
     confirmations: dict[int, str] = {}
     try:
         result = run_with_tools(
@@ -680,8 +681,10 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
             error = providers.EmptyReply("reply contained no text once cleaned")
             error.applied = result.applied
             raise error
+        close_offer_turn(session, reply)
         reply = end_with_confirmations(reply, confirmations)
     except Exception:
+        session.offer_made = False
         session.conversation_history.pop()
         session.images = {}
         raise
@@ -735,6 +738,7 @@ def undo_last_turn(session: Session, db_path: str) -> None:
         if message.get("id") not in message_ids
     ]
     session.last_turn_message_ids = []
+    session.offer_made = False
     session.last_analyzed_index = min(session.last_analyzed_index, len(session.conversation_history))
 
 

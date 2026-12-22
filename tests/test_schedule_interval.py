@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import core.schedule as schedule
 from core.db import _connect, add_scheduled_task, advance_task, claim_due_tasks, finish_task
 from core.strings import msg
-from tests.test_schedule import ALL, CLOCK, DAYS, EVERY, OTHER_TEXTS, PILL, SERIES_EN, SERIES_ES, WEEK, ZONES, row_of, rows_of, setup_user, utc
+from tests.test_schedule import ALL, CLOCK, DAYS, EVERY, NOT_SCHEDULED, NOW, OTHER_TEXTS, PILL, SERIES_EN, SERIES_ES, WEEK, ZONES, row_of, rows_of, setup_user, utc
 
 PREFIX = {"es": "de lunes a viernes, cada 45 minutos de 09:00 a 19:30, ", "en": "Monday to Friday, every 45 minutes from 09:00 to 19:30, "}
 ASK = {"days": WEEK, "every_minutes": 45, "window_end": "20:00", "for_days": 14}
@@ -422,6 +422,38 @@ def test_a_record_writes_a_series_only_while_its_count_is_below_the_one_it_write
     assert row_of(db, task_id)["state"] == "active"
     assert finish_task(db, task_id, "2026-12-16 15:01:20", occurrences=7)[0] is True
     assert (row_of(db, task_id)["state"], row_of(db, task_id)["occurrences"]) == ("done", 7)
+
+
+OFFER = {"es": "Pídele a Tabris un mensaje motivador", "en": "Ask Tabris for a motivating message"}
+NOT_OFFERED = NOT_SCHEDULED + (
+    "a reminder that names Tabris is stored only once the user says yes to it. Do not call schedule_task again in this turn: "
+    "offer the reminder in your reply, with its text and time, and wait for the user's yes."
+)
+STORED = "Scheduled task [1] for 2026-12-16 07:00 local time. The code adds the confirmation to your reply."
+TOO_LONG = NOT_SCHEDULED + "the text is longer than 500 characters."
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("answered, kind, when, result, stored, made", [
+    (False, "offer", "2026-12-16 07:00", NOT_OFFERED, 0, True),
+    (False, "offer", "mañana", NOT_OFFERED, 0, True),
+    (False, "long", "2026-12-16 07:00", TOO_LONG, 0, False),
+    (True, "offer", "2026-12-16 07:00", STORED, 1, False),
+    (False, "close", "2026-12-16 07:00", STORED, 1, False),
+    (False, "other", "2026-12-16 07:00", STORED, 1, False),
+])
+def test_a_reminder_naming_the_agent_is_stored_only_in_a_turn_that_answers_an_offer(tmp_path, caplog, language, answered, kind, when, result, stored, made):
+    caplog.set_level(logging.INFO)
+    db, session = setup_user(tmp_path, language)
+    session.offer_answered = answered
+    text = {"offer": OFFER[language], "long": "Tabris " + "x" * 500, "close": "Tabrisito", "other": PILL[language]}[kind]
+
+    assert schedule.schedule_reminder(db, session, "America/Lima", {}, text, when, now=NOW) == result
+
+    assert [row["text"] for row in rows_of(db)] == ([text] if stored else [])
+    assert session.offer_made is made
+    assert (f"schedule: user {session.user_id} — refused, not_offered" in caplog.text) is (result == NOT_OFFERED)
+    assert result != NOT_OFFERED or "mensaje motivador" not in caplog.text and "motivating message" not in caplog.text
 
 
 @pytest.mark.parametrize("language", ["es", "en"])

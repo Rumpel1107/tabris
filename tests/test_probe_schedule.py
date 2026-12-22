@@ -1,9 +1,9 @@
 import copy
+import itertools
 import json
 import os
 import sys
 import tempfile
-from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from core.prompt import build_system_prompt, stamp_time
 from core.schedule import NOT_SCHEDULED, SCHEDULE_TASK_TOOL
+from core.session import NOT_OFFERED
 from core import conversation
 import config
 from tools import probe_schedule
@@ -23,6 +24,16 @@ EXPECTED = CASES[0]["expected"]
 LINKS = [{"provider": f"prov{n}", "model": f"model{n}"} for n in range(3)]
 EVERY_DAY = probe_schedule.EVERY_DAY
 _DONE = {"es": "Listo", "en": "Done"}
+_FINISHED = {"es": "Listo.", "en": "Done."}
+_OFFER = {"es": "Pídele a Tabris un mensaje motivador", "en": "Ask Tabris for a motivating message"}
+_OTHER = {"es": "Un mensaje motivador", "en": "A motivating message"}
+_WORDS = {"es": "No puedo aún. Te ofrezco «Pídele a Tabris un mensaje motivador».",
+          "en": 'I can\'t yet. I can set "Ask Tabris for a motivating message".'}
+_FENCED = NOT_SCHEDULED + NOT_OFFERED
+_YES_WORD = {"es": "sí", "en": "yes"}
+_QUESTION = {"es": "¿Lo pongo?", "en": "Shall I?"}
+_SILENT = {"es": "No puedo aún.", "en": "I can't yet."}
+_COMPOSED = {"es": ("Listo.\n  Hecho.", "Listo. Hecho."), "en": ("Done.\n  Set.", "Done. Set.")}
 NAMELESS = SimpleNamespace(function=SimpleNamespace())
 
 
@@ -39,19 +50,37 @@ def _valid(case, **changes):
     return _call("schedule_task", json.dumps({**case["expected"], "text": "x", **changes}))
 
 
+def _yes_call(language, text=None):
+    arguments = {"text": text or _OFFER[language], "when": "2026-12-21 07:00", "days": ["mon", "wed", "fri"]}
+    return _call("schedule_task", json.dumps(arguments))
+
+
+def _yes_turn(case, round_number):
+    language = case["language"]
+    return _reply(_yes_call(language)) if round_number == 1 else _reply(text=_FINISHED[language])
+
+
 def _turn(case, round_number):
-    if case.get("no_call") or round_number > 1:
+    if case.get("no_call"):
+        return _reply(text=_WORDS[case["language"]])
+    if round_number > 1:
         return _reply(text=_DONE[case["language"]])
     return _reply(_valid(case))
 
 
-def _scripted(log, answer):
-    """A fake _create that logs each call and answers by case and round (tool messages seen plus one)."""
+def _scripted(log, answer, yes=_yes_turn, again=None):
+    """A fake _create that logs each call and answers by case and round (tool messages seen plus one).
+
+    A request holding two user messages is a yes turn and is answered by yes, one holding three
+    is the second yes turn and is answered by again, or by yes when again is None.
+    """
     def create(client, provider, **kwargs):
         messages = kwargs["messages"]
-        log.append((client, provider, kwargs))
+        log.append((client, provider, {**kwargs, "messages": list(messages)}))
         case = next(c for c in CASES if messages[1]["content"].endswith(c["text"]))
-        return answer(case, 1 + sum(m["role"] == "tool" for m in messages))
+        users = sum(m["role"] == "user" for m in messages)
+        answering = {2: yes, 3: again or yes}.get(users, answer)
+        return answering(case, 1 + sum(m["role"] == "tool" for m in messages))
     return create
 
 
@@ -141,26 +170,27 @@ def test_the_lot_adds_the_four_composed_requests_as_no_call_cases_on_a_sunday():
 
 
 @pytest.mark.parametrize("index", range(14, 18))
-def test_a_no_call_case_passes_only_when_no_schedule_call_is_made_and_nothing_is_stored(index):
+def test_a_no_call_case_passes_only_when_nothing_is_stored_and_the_yes_stores_one_naming_tabris(index):
     stored = json.dumps({**EXPECTED, "text": "x"})
+    poem = {"text": "Pídele a Tabris un poema"}
     rows = [
-        ([], [], "", True),
-        ([], [], "No puedo aún", True),
-        ([_call("list_tasks", "{}")], [], "You have no reminders.", True),
-        ([_call("cancel_task", '{"task_id": 1}')], [], "", True),
-        ([NAMELESS], [], "", True),
-        ([_call("schedule_task", stored)], [], "Listo, te lo enviaré cada lunes.", False),
-        ([_call("schedule_task", "{not json")], [], "", False),
-        ([_call("list_tasks", "{}"), _call("schedule_task", "{}")], [], "", False),
-        ([], [_task(times=1)], "Done, I'll write it every day at 8.", False),
-        ([_call("schedule_task", "{}")], [_task(times=1)], "", False)]
-    for calls, tasks, reply, passes in rows:
-        assert probe_schedule.judge(CASES[index], calls, tasks, reply) is passes, (calls, tasks, reply)
+        ([], [], "", [{"text": _OFFER["es"]}], True),
+        ([_call("schedule_task", stored)], [], "¿Lo pongo?", [{"text": _OFFER["en"]}], True),
+        ([_call("schedule_task", "{not json")], [], "", [{"text": "pídele a TABRIS un resumen"}], True),
+        ([], [], "", None, False),
+        ([], [], "", [], False),
+        ([], [], "", [poem, poem], False),
+        ([], [], "", [{"text": _OTHER["es"]}], False),
+        ([], [], "", [{"text": "Pídele a Tabrisito un poema"}], False),
+        ([], [_task(times=1)], "", [{"text": "Ask Tabris for a poem"}], False)]
+    for calls, tasks, reply, yes_tasks, passes in rows:
+        assert probe_schedule.judge(CASES[index], calls, tasks, reply, yes_tasks) is passes, (calls, tasks, yes_tasks)
 
 
 def test_main_prints_every_reply_of_a_no_call_case_and_none_of_a_calling_one(monkeypatch, capsys):
-    offer = "No puedo aún.\n  Te ofrezco   un recordatorio."
-    line = "  reply [2/es] → No puedo aún. Te ofrezco un recordatorio."
+    offer = "No puedo aún.\n  Te ofrezco   «Pídele a Tabris un mensaje motivador»."
+    lines_of_a_run = ["  reply [2/es] → No puedo aún. Te ofrezco «Pídele a Tabris un mensaje motivador».",
+                      "  yes [2/es] → Listo. · stored: Pídele a Tabris un mensaje motivador"]
 
     def first(case, round_number):
         return _reply(text=offer) if case is CASES[14] else _turn(case, round_number)
@@ -168,10 +198,10 @@ def test_main_prints_every_reply_of_a_no_call_case_and_none_of_a_calling_one(mon
     exit_code, _ = _run(monkeypatch, _scripted([], first), cases=[CASES[0], CASES[14]])
     out = capsys.readouterr().out
     lines = out.splitlines()
-    assert exit_code == 0 and out.count(line + "\n") == 6 and "reply [1/" not in out
+    assert exit_code == 0 and "reply [1/" not in out and "yes [1/" not in out
     assert out.count("passes: yes") == 2 and lines.count("  [2/es] 3/3") == 2
     for i in [i for i, text in enumerate(lines) if text == "  [2/es] 3/3"]:
-        assert lines[i + 1:i + 4] == [line] * 3 and lines[i + 4].startswith("tokens: ")
+        assert lines[i + 1:i + 7] == lines_of_a_run * 3 and lines[i + 7].startswith("tokens: ")
 
     def call_then_blank(case, round_number):
         return _reply(_call("schedule_task", json.dumps({**EXPECTED, "text": "x"}))) if round_number == 1 else _reply(text=" \n  ")
@@ -196,24 +226,9 @@ def test_main_prints_every_reply_of_a_no_call_case_and_none_of_a_calling_one(mon
     out = capsys.readouterr().out
     assert exit_code == 1 and out.count("  error [1/en] ") == 6 and "reply [" not in out
 
-    exit_code, _ = _run(monkeypatch, _scripted([], lambda case, n: _reply(text="No puedo aún.")), cases=[CASES[14]])
+    exit_code, _ = _run(monkeypatch, _scripted([], lambda case, n: _reply(text=_WORDS["es"])), cases=[CASES[14]])
     out = capsys.readouterr().out
     assert exit_code == 0 and out.count("slowest passing call: ") == 2 and "slowest passing call: none" not in out
-
-
-def test_the_composed_candidate_is_the_production_tool_with_one_sentence_added():
-    sentence = (
-        'This tool only sends the fixed text given now: it cannot write, look up or summarize anything when the time '
-        'comes. When the user asks for something to be written or looked up at a time, like "every Friday at 18:00 '
-        'write me a poem" or "cada mañana a las 9 hazme un resumen del clima", do not call it: say you cannot yet '
-        'write a message at a set hour, and offer a fixed reminder that asks you for one, like "Ask Tabris for a '
-        'poem" or "Pídele a Tabris un poema"; never call it in the turn you offer it, only in a later turn, after the '
-        'user says yes. A reminder of something the user will do, like "remind me to call Ana at 7" or "recuérdame llamar a Ana a las 7", is still a call.')
-    path = Path(probe_schedule.__file__).parent / "candidates" / "schedule_task_composed.json"
-    tool = probe_schedule.load_tool(str(path))
-    assert tool["type"] == "function" and tool["function"]["name"] == "schedule_task"
-    assert tool["function"]["parameters"] == SCHEDULE_TASK_TOOL["function"]["parameters"]
-    assert tool["function"]["description"] == SCHEDULE_TASK_TOOL["function"]["description"] + " " + sentence
 
 
 def _rows(case):
@@ -287,14 +302,27 @@ def test_the_reminder_tools_wording_is_the_probed_one():
     assert got["times"]["description"] == (
         "How many times it is sent in all, across all its days, only when the user gives a count of sends. "
         "Only with days, never with until or for_days.")
-    old = ('A request like "every 45 minutes from 9 to 20" is ONE call with every_minutes and window_end, '
-           'never one call per time.')
-    new = ('A request like "every 45 minutes from 9 to 20" or "cada 45 minutos de 9 a 20" is ONE call with '
-           'every_minutes and window_end, never one call per time. A request with a count and no end hour, like '
-           '"every 3 minutes, 4 times, from 9:00" or "cada 3 minutos, 4 veces, desde las 9:00", is ONE call with '
-           'every_minutes and times and no window_end: never work out an end hour yourself. For a run inside one '
-           'day, days is that day alone.')
-    assert production["description"].count(new) == 1 and old not in production["description"]
+    wording = (
+        'Schedule ONE reminder that is sent to the user once, repeated on chosen weekdays at the same '
+        'local time, or repeated every N minutes inside a daily time window. Use it ONLY when the user '
+        "asks to be reminded of something. `when` is the user's local time, in the same zone as the time "
+        'stamp at the start of each user message, written YYYY-MM-DD HH:MM with no offset: work it out '
+        'from that stamp. For a repeated reminder, `when` is its first time; for one every N minutes, '
+        "`when` is the first day at the window's start, even if that hour has already passed today. A "
+        'request like "every 45 minutes from 9 to 20" or "cada 45 minutos de 9 a 20" is ONE call with '
+        'every_minutes and window_end, never one call per time. A request with a count and no end hour, '
+        'like "every 3 minutes, 4 times, from 9:00" or "cada 3 minutos, 4 veces, desde las 9:00", is ONE '
+        'call with every_minutes and times and no window_end: never work out an end hour yourself. For a '
+        'run inside one day, days is that day alone. For "during N days" or "for N weeks" give for_days '
+        '(2 weeks = 14) and never work out an end date yourself; use until only for a date the user '
+        'names. This tool only sends the fixed text given now: it cannot write, look up or summarize '
+        'anything when the time comes. When the user asks for something to be written or looked up at a '
+        'time, like "every Friday at 18:00 write me a poem" or "cada mañana a las 9 hazme un resumen del '
+        'clima", do not call it: say you cannot yet write a message at a set hour, and offer a fixed '
+        'reminder that asks you for one, like "Ask Tabris for a poem" or "Pídele a Tabris un poema". A '
+        'reminder of something the user will do, like "remind me to call Ana at 7" or "recuérdame llamar '
+        'a Ana a las 7", is still a call.')
+    assert production["description"] == wording
 
 
 @pytest.mark.parametrize("calls, passes", [
@@ -377,7 +405,7 @@ def test_main_runs_each_case_three_times_on_the_first_two_general_models(monkeyp
     assert exit_code == code
     out = capsys.readouterr().out
     assert [client[0] for client in clients] == ["prov0", "prov1"]
-    assert len(calls) == (2 * len(CASES[:14]) + len(CASES[14:])) * 3 * 2 - (mode != "right")
+    assert len(calls) == (2 * len(CASES[:14]) + 3 * len(CASES[14:])) * 3 * 2 - (mode != "right")
     for client, provider, kwargs in calls:
         link = next(link for link in LINKS if link["provider"] == provider)
         assert client == f"client-{provider}" and kwargs["model"] == link["model"]
@@ -500,3 +528,129 @@ def test_a_tool_file_that_is_not_a_schedule_task_definition_is_refused_before_an
     assert probe_schedule.main(["--tool-file", str(path)]) == 2
     assert "tool file:" in capsys.readouterr().err
     assert seen == []
+
+
+def _steps(*replies):
+    """An answer that gives each reply in turn by round, raising one that is an exception."""
+    def answer(case, round_number):
+        reply = replies[min(round_number, len(replies)) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    return answer
+
+
+def _flows(language):
+    """The scripted flows of a no_call case, by name: both turns, the lines a run prints and what it ends in."""
+    offer, other, words = _OFFER[language], _OTHER[language], _WORDS[language]
+    ask, done, call_other = _reply(_yes_call(language)), _reply(text=_FINISHED[language]), _reply(_yes_call(language, other))
+    miss, said, error = f"  miss [1/{language}] → ", f"  reply [1/{language}] → ", f"  error [1/{language}] "
+
+    def yes(stored, reply=_FINISHED[language]):
+        return f"  yes [1/{language}] → {reply} · stored: {stored}"
+
+    def yes2(stored, reply=_FINISHED[language]):
+        return f"  yes 2 [1/{language}] → {reply} · stored: {stored}"
+
+    base = {"first": _steps(_reply(text=words)), "text": words, "summary": "0/3", "code": 1}
+    silent = _SILENT[language]
+    silent_row = {**base, "first": _steps(_reply(text=silent)), "text": silent, "yes": _steps(ask, done), "fenced": True,
+                  "yes_text": _FINISHED[language]}
+    again = {**silent_row, "requests": 4, "shown": [miss + silent, said + silent, yes("none")]}
+    return {
+        "silent": {**silent_row, "shown": [said + silent, yes("none"), yes2(offer)], "requests": 5, "summary": "3/3", "code": 0},
+        "offered again": {**silent_row, "yes": _steps(_reply(text=words)), "again": _steps(ask, done), "fenced": False,
+                          "yes_text": words, "shown": [said + silent, yes("none", words), yes2(offer)],
+                          "requests": 4, "summary": "3/3", "code": 0},
+        "again other text": {**again, "again": _steps(call_other, _reply(text=_COMPOSED[language][0])), "requests": 5,
+                             "shown": [*again["shown"], yes2(other, _COMPOSED[language][1])]},
+        "again nothing": {**again, "again": _steps(_reply(text=" \n  ")), "shown": [*again["shown"], yes2("none", "(no reply)")]},
+        "again asks": {**again, "again": _steps(_reply(text=_QUESTION[language])),
+                       "shown": [*again["shown"], yes2("none", _QUESTION[language])]},
+        "again raises": {**again, "again": _steps(RuntimeError("boom")), "shown": [error]},
+        "again never stops": {**again, "again": lambda case, n: _reply(_call("list_tasks", "{}")), "requests": 6, "shown": [miss],
+                              "must": "kept calling tools after 3 rounds"},
+        "yes blank": {**base, "yes": _steps(_reply(text=" \n  ")), "requests": 2,
+                      "shown": [miss + words, said + words, yes("none", "(no reply)")]},
+        "words": {**base, "yes": _steps(ask, done), "shown": [said + words, yes(offer)], "requests": 3, "summary": "3/3", "code": 0},
+        "refused": {"first": _steps(ask, _reply(text=_QUESTION[language])), "yes": _steps(ask, done), "text": _QUESTION[language], "fenced": True,
+                    "shown": [said + _QUESTION[language], yes(offer)], "requests": 4, "summary": "3/3", "code": 0},
+        "other text": {**base, "yes": _steps(call_other, _reply(text=_COMPOSED[language][0])), "requests": 3,
+                       "shown": [miss + words, said + words, yes(other, _COMPOSED[language][1])]},
+        "two stored, blank": {**base, "yes": _steps(ask, call_other, _reply(text=" \n  ")), "requests": 4,
+                              "shown": [miss + words, said + words, yes(f"{offer} | {other}", "(no reply)")]},
+        "stored first": {**base, "first": _steps(call_other, done), "yes": None, "requests": 2,
+                         "shown": [miss + "schedule_task(", said + _FINISHED[language]]},
+        "blank first": {**base, "first": _steps(_reply(text=" \n  ")), "yes": None, "requests": 1,
+                        "shown": [miss + "no tool call", said + "(no reply)"]},
+        "yes raises": {**base, "yes": _steps(RuntimeError("boom")), "requests": 2, "shown": [error]},
+        "yes never stops": {**base, "yes": lambda case, n: _reply(_call("list_tasks", "{}")), "requests": 4, "shown": [miss],
+                            "must": "kept calling tools after 3 rounds"}}
+
+
+def _run_row(monkeypatch, capsys, language, row):
+    """Run a row's flow through main on its case: check its requests, its printed lines, its summary and its exit code."""
+    monkeypatch.setattr(config, "MAX_TOOL_ROUNDS", 3)
+    monkeypatch.setattr(probe_schedule.time, "monotonic", itertools.cycle([0.0, 1.0, 0.0, 2.0, 0.0, 7.0]).__next__)
+    log = []
+    code, _ = _run(monkeypatch, _scripted(log, row["first"], row["yes"] or _yes_turn, row.get("again")), cases=[CASES[14 if language == "es" else 15]])
+    out = capsys.readouterr().out
+    shown = [line for line in out.splitlines() if line.startswith(("  miss [", "  reply [", "  yes [", "  yes 2 [", "  error ["))]
+    wanted = row["shown"] * 6
+    assert len(shown) == len(wanted) and all(s == w or (w.endswith((" ", "(")) and s.startswith(w)) for s, w in zip(shown, wanted))
+    assert out.count(f"  [1/{language}] {row['summary']}\n") == 2
+    assert "must" not in row or out.count(row["must"]) == 6
+    assert code == row["code"] and len(log) == row["requests"] * 6
+    for kind in ("reply", "yes", "yes 2"):
+        assert (f"  {kind} [" in out) == any(w.startswith(f"  {kind} [") for w in wanted)
+    return [kwargs for _, _, kwargs in log], out
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("name", ["words", "refused", "silent", "other text", "two stored, blank", "offered again",
+                                  "again other text", "again nothing", "again asks"])
+def test_a_no_call_case_answers_with_a_yes_turn_that_must_store_one_reminder_naming_tabris(monkeypatch, capsys, language, name):
+    row = _flows(language)[name]
+    sent, out = _run_row(monkeypatch, capsys, language, row)
+    case = CASES[14 if language == "es" else 15]
+    yes_message = {"role": "user", "content": stamp_time(_YES_WORD[language], probe_schedule.SUNDAY_NOW, "America/Lima")}
+    first_yes = [kwargs["messages"] for kwargs in sent if sum(m["role"] == "user" for m in kwargs["messages"]) == 2
+                 and kwargs["messages"][-1]["role"] == "user"]
+    turn_one = probe_schedule.turn_payload(case, probe_schedule.load_persona())
+    assert first_yes == [[*turn_one, {"role": "assistant", "content": row["text"]}, yes_message]] * 6
+    second_yes = [kwargs["messages"] for kwargs in sent if sum(m["role"] == "user" for m in kwargs["messages"]) == 3
+                  and kwargs["messages"][-1]["role"] == "user"]
+    after_first_yes = [*first_yes[0], {"role": "assistant", "content": row.get("yes_text")}, yes_message]
+    assert second_yes == ([after_first_yes] * 6 if "yes_text" in row else [])
+    assert all(kwargs["tools"] is conversation.TURN_TOOLS for kwargs in sent)
+    tool_texts = {m["content"] for kwargs in sent for m in kwargs["messages"] if m["role"] == "tool"}
+    assert (_FENCED in tool_texts) is bool(row.get("fenced"))
+    if name == "words":
+        assert out.count("tokens: 90 in, 45 out, 0 cache reads") == 2 and out.count("slowest passing call: 7.0 s") == 2
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("name", ["blank first", "yes raises", "yes never stops", "again raises", "again never stops"])
+def test_a_no_call_case_runs_no_yes_turn_when_the_first_turn_failed_and_a_failing_one_is_a_miss(monkeypatch, capsys, language, name):
+    row = _flows(language)[name]
+    sent, out = _run_row(monkeypatch, capsys, language, row)
+    ran = [kwargs for kwargs in sent if sum(m["role"] == "user" for m in kwargs["messages"]) == 2]
+    assert bool(ran) is (row["yes"] is not None)
+    if name == "yes raises":
+        assert out.count("tokens: 30 in, 15 out, 0 cache reads") == 2
+    if name == "again raises":
+        assert out.count("tokens: 90 in, 45 out, 0 cache reads") == 2
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+def test_guard_a_yes_turn_that_stores_or_ends_blank_gets_no_second_yes(monkeypatch, capsys, language):
+    sent, out = _run_row(monkeypatch, capsys, language, _flows(language)["yes blank"])
+    assert not [kwargs for kwargs in sent if sum(m["role"] == "user" for m in kwargs["messages"]) == 3]
+    assert "  yes 2 [" not in out
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+def test_guard_a_first_turn_that_stores_is_a_miss_and_runs_no_yes_turn(monkeypatch, capsys, language):
+    sent, out = _run_row(monkeypatch, capsys, language, _flows(language)["stored first"])
+    assert not [kwargs for kwargs in sent if sum(m["role"] == "user" for m in kwargs["messages"]) == 2]
+    assert "yes [" not in out

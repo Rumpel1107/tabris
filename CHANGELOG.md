@@ -14,6 +14,9 @@ Nothing before `v0.1.15` is reconstructed here — that history lives in the tag
 - A reminder can repeat every minute, up to 60 times a day.
 - You can ask for a reminder every so many minutes a number of times, with no end hour.
 
+### Changed
+- Asked to write something at a set hour, Tabris now says it cannot do that yet and offers a reminder to ask it then, set only once you say yes.
+
 ### Fixed
 - Asking for a repeating reminder again now confirms what is left and its right last day.
 - A reminder is no longer sent twice when saving it fails.

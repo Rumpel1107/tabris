@@ -1,5 +1,6 @@
 import contextlib
 import json
+import logging
 import os
 import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -10,13 +11,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import providers
-from core.conversation import handle_turn, run_with_tools, safe_handle_turn
+from core.conversation import handle_turn, run_with_tools, safe_handle_turn, undo_last_turn
 from core.db import _connect
 import core.schedule as schedule
 from core.schedule import SCHEDULE_TASK_TOOL
 from core.strings import msg
 from core.onboarding import ResolvedLocation
 from core.prompt import fence_tool_output
+from tests.test_schedule_interval import NOT_OFFERED, OFFER
 from tests.test_schedule import ALL, NOW, OTHER_TEXTS, PILL, WEEK, rows_of, setup_user
 
 TEXTS = {"es": "llamar al banco", "en": "call the bank"}
@@ -281,3 +283,117 @@ def test_every_confirmation_carries_the_active_count_at_the_turns_end_and_a_canc
     assert reply == expected
     assert [row["state"] for row in rows_of(db)] == states
     assert case == "two" or TEXTS[language] not in reply
+
+
+POEM = {"es": "Pídele a Tabris un poema", "en": "Ask Tabris for a poem"}
+PLAN = {
+    "es": "los lunes, miércoles y viernes a las 7:00 escríbeme un mensaje motivador sobre mi proyecto",
+    "en": "on Mondays, Wednesdays and Fridays at 7:00 write me a motivating message about my project",
+}
+ASKED = {"es": "¿Te pongo un recordatorio?", "en": "Shall I set a reminder?"}
+SHALL = {"es": "¿Lo pongo?", "en": "Shall I?"}
+WORDS = {
+    "es": "Puedo ponerte un recordatorio: «Pídele a Tabris un mensaje motivador». ¿Lo pongo?",
+    "en": "I can set a reminder: \"Ask Tabris for a motivating message\". Shall I?",
+}
+THANKS = {"es": "De nada.", "en": "You're welcome."}
+FINISHED = {"es": "Listo.", "en": "Done."}
+YES = {"es": "sí", "en": "yes"}
+YES_AT_8 = {"es": "sí, pero a las 8", "en": "yes, but at 8"}
+FAILED = {
+    "es": "Tabris: Ocurrió un error al procesar tu mensaje. Por favor intenta de nuevo.",
+    "en": "Tabris: An error occurred while processing your message. Please try again.",
+}
+NOTHING = {"es": "Tabris: No pude responder esta vez. Inténtalo de nuevo.", "en": "Tabris: I could not answer this time. Please try again."}
+
+
+def call(text, when="2030-01-07 07:00"):
+    return tool_call("schedule_task", text=text, when=when, days=["mon", "wed", "fri"])
+
+
+def calls(*made):
+    return providers.ChatResponse(content=None, tool_calls=list(made))
+
+
+def says(text):
+    return providers.ChatResponse(content=text, tool_calls=None)
+
+
+def run_turn(mock_chat, session, db, user, *responses, enter=handle_turn):
+    """Run one turn on scripted model responses: its reply, and the tool messages the model received."""
+    mock_chat.side_effect = list(responses)
+    reply = enter(session, user, "general", db)
+    return reply, [m["content"] for m in mock_chat.call_args_list[-1].args[1] if m.get("role") == "tool"]
+
+
+def fenced(tmp_path, language):
+    """A user whose history starts as a real turn's does."""
+    db, session = setup_user(tmp_path, language)
+    session.conversation_history = [{"role": "system", "content": "sys"}]
+    return db, session
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@patch("core.conversation.web_search")
+@patch("core.conversation.providers.chat")
+def test_a_reminder_naming_the_agent_is_refused_until_the_user_answers_its_offer(mock_chat, mock_search, tmp_path, caplog, language):
+    caplog.set_level(logging.INFO)
+    db, session = fenced(tmp_path, language)
+    offer = OFFER[language]
+
+    reply, tools = run_turn(mock_chat, session, db, PLAN[language], calls(call(offer)), calls(call(offer)), says(ASKED[language]))
+
+    assert (reply, tools, rows_of(db)) == (ASKED[language], [NOT_OFFERED] * 2, [])
+    assert caplog.text.count("refused, not_offered") == 2
+    later = "2030-01-07 08:00"
+    reply, tools = run_turn(mock_chat, session, db, YES_AT_8[language], calls(call(offer, later), call(POEM[language], later)), says(FINISHED[language]))
+    assert NOT_OFFERED not in tools
+    assert [(row["text"], row["local_time"], row["days"]) for row in rows_of(db)] == [(offer, "08:00", "mon,wed,fri"), (POEM[language], "08:00", "mon,wed,fri")]
+    assert session.offer_made is False
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("opener, gap", [("words", 0), ("words", 1), ("refused", 1)])
+@patch("core.conversation.web_search")
+@patch("core.conversation.providers.chat")
+def test_an_offer_is_remembered_for_the_next_turn_only(mock_chat, mock_search, tmp_path, language, opener, gap):
+    db, session = fenced(tmp_path, language)
+    offer = OFFER[language]
+    first = [calls(call(offer)), says(SHALL[language])] if opener == "refused" else [says(WORDS[language])]
+    _, tools = run_turn(mock_chat, session, db, PLAN[language], *first)
+    assert tools == ([NOT_OFFERED] if opener == "refused" else [])
+    if gap:
+        run_turn(mock_chat, session, db, "gracias", says(THANKS[language]))
+
+    _, tools = run_turn(mock_chat, session, db, YES[language], calls(call(offer)), says(FINISHED[language]))
+
+    assert (tools == [NOT_OFFERED], [row["text"] for row in rows_of(db)], session.offer_made) == ((True, [], True) if gap else (False, [offer], False))
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("case", ["confirmation", "user words", "raised", "empty", "undone"])
+@patch("core.conversation.web_search")
+@patch("core.conversation.providers.chat")
+def test_nothing_but_the_models_words_or_a_refused_call_opens_an_offer(mock_chat, mock_search, tmp_path, language, case):
+    db, session = fenced(tmp_path, language)
+    offer, enter, user = OFFER[language], handle_turn, PLAN[language]
+    if case == "confirmation":
+        run_turn(mock_chat, session, db, user, says(WORDS[language]))
+        reply, _ = run_turn(mock_chat, session, db, YES[language], calls(call(POEM[language])), says(FINISHED[language]))
+        assert POEM[language] in reply
+    elif case == "user words":
+        user = POEM[language] + (" cada lunes" if language == "es" else " every Monday")
+    elif case in ("raised", "empty"):
+        enter = safe_handle_turn
+        ending = [RuntimeError("boom")] if case == "raised" else [says("")] * 3
+        reply, tools = run_turn(mock_chat, session, db, user, calls(call(offer)), *ending, enter=enter)
+        assert (reply, tools) == ((FAILED if case == "raised" else NOTHING)[language], [NOT_OFFERED])
+    elif case == "undone":
+        _, tools = run_turn(mock_chat, session, db, user, calls(call(offer)), says(SHALL[language]))
+        assert tools == [NOT_OFFERED]
+        undo_last_turn(session, db)
+
+    _, tools = run_turn(mock_chat, session, db, user, calls(call(offer)), says(FINISHED[language]), enter=enter)
+
+    assert tools == [NOT_OFFERED]
+    assert [row["text"] for row in rows_of(db)] == ([POEM[language]] if case == "confirmation" else [])
