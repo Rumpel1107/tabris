@@ -141,7 +141,6 @@ MEMORY_MAX_RETIRE_IDS = 15  # retiring is reversible and bounded to facts alread
 MEMORY_REPLY_CHARS = 500
 FACTS_BLOCK_JOURNAL_CHARS = 12_000
 FACTS_WORD_MIN_CHARS = 3
-FACTS_TURN_MEANING = 10
 FACTS_TURN_RECENT = 5
 FACTS_TURN_MAX_CHARS = 8_000
 INSTRUCTIONS_WARN_AT = 20   # active instructions per user past which every save writes a warning line (item 35q, D11)

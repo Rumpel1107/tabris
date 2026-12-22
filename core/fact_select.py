@@ -116,13 +116,10 @@ def select_facts(db_path: str, user_id: int, facts: list[dict], language: str, q
                 break
             if carry(fact):
                 recent_count += 1
-        meaning_count = 0
         by_id = {fact["id"]: fact for fact in facts}
         for fact_id in ranking:
-            if meaning_count >= max(config.FACTS_TURN_MEANING, 0):
-                break
-            if fact_id not in chosen_ids and carry(by_id[fact_id]):
-                meaning_count += 1
+            if fact_id not in chosen_ids:
+                carry(by_id[fact_id])
         selection = [fact for fact in facts if fact["id"] in chosen_ids]
 
     size = len(render_facts(selection, language))

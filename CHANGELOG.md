@@ -17,6 +17,7 @@ Nothing before `v0.1.15` is reconstructed here — that history lives in the tag
 ### Fixed
 - Asking for a repeating reminder again now confirms what is left and its right last day.
 - A reminder is no longer sent twice when saving it fails.
+- With many saved facts, Tabris keeps more of them in mind on each message, so preferences told long ago are no longer forgotten.
 
 ## [v0.4.1] — 2026-12-20
 

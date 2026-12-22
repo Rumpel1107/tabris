@@ -176,7 +176,7 @@ def _three_facts_turn(tmp_path, caplog, lang, tool_call_of, history_of=lambda fa
 
     history = history_of([{"id": number, "content": text} for number, text in enumerate(texts, start=1)])
     bound = 2 * (len("- [1] ") + 60) + 1
-    with patch.multiple(config, create=True, FACTS_TURN_RECENT=1, FACTS_TURN_MEANING=1, FACTS_TURN_MAX_CHARS=bound):
+    with patch.multiple(config, create=True, FACTS_TURN_RECENT=1, FACTS_TURN_MAX_CHARS=bound):
         db_path, user_id, records = _turns(tmp_path, caplog, lang, fill, embed=([[1, 0]], None, 0.1), out=out, history=history,
                                            replies=replies())
     assert saved == [1, 2, 3] and texts[0] not in out["sent"][0].args[1][0]["content"]

@@ -11,6 +11,7 @@ Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y l
 ### Corregido
 - Al pedir de nuevo un recordatorio que se repite, la confirmación dice lo que queda y su último día correcto.
 - Un recordatorio ya no se repite cuando falla guardarlo.
+- Con muchos datos guardados, Tabris tiene presentes más de ellos en cada mensaje, así que ya no olvida preferencias que le contaste hace tiempo.
 
 ## [v0.4.1] — 2026-12-20
 
