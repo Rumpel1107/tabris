@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
 from core.db import add_scheduled_task, advance_task, cancel_scheduled_task, claim_due_tasks, count_task_refusal, finish_task, get_active_tasks, get_user, set_task_dues
-from core.session import NOT_OFFERED, refuse_unoffered
+from core.session import NOT_OFFERED, note_stored, refuse_unoffered
 from core.strings import MONTHS, WEEKDAYS, WEEKDAYS_PLURAL, msg
 
 logger = logging.getLogger(__name__)
@@ -578,6 +578,7 @@ def schedule_reminder(
     if result is None:
         return _refuse(session.user_id, "limit", f"the user already has {MAX_ACTIVE_TASKS} active tasks.")
     task_id, active, created = result
+    note_stored(session, text)
     confirmation_task = {
         "text": text, "local_date": local_date, "local_time": local_time, "days": stored_days,
         "until_date": until, "times": times, "every_minutes": every_minutes,

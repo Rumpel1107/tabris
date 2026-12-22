@@ -27,6 +27,7 @@ class Session:
     pending_timezone: str = ""
     offer_answered: bool = False
     offer_made: bool = False
+    stored_naming_agent: bool = False
 
 
 def get_or_create_session(sessions, channel, key, user_id=None, language="en"):
@@ -61,11 +62,17 @@ def open_offer_turn(session: Session) -> None:
     """Carry the previous offer into this turn and clear its pending state."""
     session.offer_answered = session.offer_made
     session.offer_made = False
+    session.stored_naming_agent = False
 
 
 def close_offer_turn(session: Session, reply: str) -> None:
     """Remember an offer the model made in its reply for the next turn."""
-    session.offer_made = session.offer_made or offers_reminder(reply)
+    session.offer_made = session.offer_made or (not session.stored_naming_agent and offers_reminder(reply))
+
+
+def note_stored(session: Session, text: str) -> None:
+    """Remember that this turn stored a reminder whose text names the agent."""
+    session.stored_naming_agent = session.stored_naming_agent or names_agent(text)
 
 
 def refuse_unoffered(session: Session, text: str) -> bool:

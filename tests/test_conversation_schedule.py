@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import sys
+import time
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import config
@@ -12,12 +13,14 @@ from unittest.mock import patch
 
 from core import providers
 from core.conversation import handle_turn, run_with_tools, safe_handle_turn, undo_last_turn
-from core.db import _connect
+from core.db import _connect, save_fact
 import core.schedule as schedule
 from core.schedule import SCHEDULE_TASK_TOOL
 from core.strings import msg
 from core.onboarding import ResolvedLocation
 from core.prompt import fence_tool_output
+from tests.test_conversation_facts_net import LISTS, MARKED
+from tests.test_conversation_tools import INVENTED_LINK
 from tests.test_schedule_interval import NOT_OFFERED, OFFER
 from tests.test_schedule import ALL, NOW, OTHER_TEXTS, PILL, WEEK, rows_of, setup_user
 
@@ -352,8 +355,42 @@ def test_a_reminder_naming_the_agent_is_refused_until_the_user_answers_its_offer
     assert session.offer_made is False
 
 
+SUSPENDED = {"es": "Hola. Tu cuenta se encuentra suspendida", "en": "Hello. Your account is suspended"}
+
+
+def set_deactivated(db, user_id, value):
+    with contextlib.closing(_connect(db)) as conn:
+        conn.execute("UPDATE users SET deactivated_at=? WHERE id=?", (value, user_id))
+        conn.commit()
+
+
+def in_the_gap(mock_chat, session, db, language, gap):
+    """Run the message between an offer and its yes that the gap names, and check what it answers."""
+    if gap == "thanks":
+        run_turn(mock_chat, session, db, "gracias", says(THANKS[language]))
+        return
+    before = mock_chat.call_count
+    if gap == "too long":
+        reply = run_turn(mock_chat, session, db, "x" * (config.MESSAGE_MAX_CHARS + 1), enter=safe_handle_turn)[0]
+        assert reply == msg("message_too_long", language, limit=config.MESSAGE_MAX_CHARS)
+    elif gap == "rate limited":
+        session.rate_tokens, session.rate_last_refill = 0.0, time.time()
+        assert run_turn(mock_chat, session, db, "gracias", enter=safe_handle_turn)[0] == msg("rate_limited", language)
+    elif gap == "suspended":
+        set_deactivated(db, session.user_id, "2026-08-01 10:00:00")
+        assert run_turn(mock_chat, session, db, "gracias", enter=safe_handle_turn)[0].startswith(SUSPENDED[language])
+        set_deactivated(db, session.user_id, None)
+    elif gap == "failed early":
+        with patch("core.conversation.select_facts", side_effect=RuntimeError("boom")):
+            assert safe_handle_turn(session, "gracias", "general", db, persona="p") == FAILED[language]
+    assert mock_chat.call_count == before
+
+
 @pytest.mark.parametrize("language", ["es", "en"])
-@pytest.mark.parametrize("opener, gap", [("words", 0), ("words", 1), ("refused", 1)])
+@pytest.mark.parametrize("opener, gap", [
+    ("words", None), ("words", "thanks"), ("refused", "thanks"),
+    ("words", "too long"), ("refused", "rate limited"), ("words", "suspended"), ("words", "failed early"),
+])
 @patch("core.conversation.web_search")
 @patch("core.conversation.providers.chat")
 def test_an_offer_is_remembered_for_the_next_turn_only(mock_chat, mock_search, tmp_path, language, opener, gap):
@@ -363,23 +400,31 @@ def test_an_offer_is_remembered_for_the_next_turn_only(mock_chat, mock_search, t
     _, tools = run_turn(mock_chat, session, db, PLAN[language], *first)
     assert tools == ([NOT_OFFERED] if opener == "refused" else [])
     if gap:
-        run_turn(mock_chat, session, db, "gracias", says(THANKS[language]))
+        in_the_gap(mock_chat, session, db, language, gap)
 
-    _, tools = run_turn(mock_chat, session, db, YES[language], calls(call(offer)), says(FINISHED[language]))
+    enter = handle_turn if gap else safe_handle_turn
+    _, tools = run_turn(mock_chat, session, db, YES[language], calls(call(offer)), says(FINISHED[language]), enter=enter)
 
     assert (tools == [NOT_OFFERED], [row["text"] for row in rows_of(db)], session.offer_made) == ((True, [], True) if gap else (False, [offer], False))
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
-@pytest.mark.parametrize("case", ["confirmation", "user words", "raised", "empty", "undone"])
+@pytest.mark.parametrize("case", ["stored", "asked again", "facts", "user words", "raised", "empty", "undone"])
 @patch("core.conversation.web_search")
 @patch("core.conversation.providers.chat")
 def test_nothing_but_the_models_words_or_a_refused_call_opens_an_offer(mock_chat, mock_search, tmp_path, language, case):
     db, session = fenced(tmp_path, language)
     offer, enter, user = OFFER[language], handle_turn, PLAN[language]
-    if case == "confirmation":
+    if case in ("stored", "asked again"):
+        if case == "asked again":
+            session.offer_answered = True
+            schedule.schedule_reminder(db, session, "America/Lima", {}, POEM[language], "2030-01-07 07:00", ["mon", "wed", "fri"])
         run_turn(mock_chat, session, db, user, says(WORDS[language]))
-        reply, _ = run_turn(mock_chat, session, db, YES[language], calls(call(POEM[language])), says(FINISHED[language]))
+        reply, _ = run_turn(mock_chat, session, db, YES[language], calls(call(POEM[language])), says(WORDS[language]))
+        assert POEM[language] in reply and WORDS[language] in reply
+    elif case == "facts":
+        save_fact(db, session.user_id, POEM[language])
+        reply, _ = run_turn(mock_chat, session, db, user, LISTS, says(MARKED[language]))
         assert POEM[language] in reply
     elif case == "user words":
         user = POEM[language] + (" cada lunes" if language == "es" else " every Monday")
@@ -396,4 +441,19 @@ def test_nothing_but_the_models_words_or_a_refused_call_opens_an_offer(mock_chat
     _, tools = run_turn(mock_chat, session, db, user, calls(call(offer)), says(FINISHED[language]), enter=enter)
 
     assert tools == [NOT_OFFERED]
-    assert [row["text"] for row in rows_of(db)] == ([POEM[language]] if case == "confirmation" else [])
+    assert [row["text"] for row in rows_of(db)] == ([POEM[language]] if case in ("stored", "asked again") else [])
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@patch("core.conversation.web_search")
+@patch("core.conversation.providers.chat")
+def test_guard_an_offer_dropped_with_its_untraced_link_opens_nothing(mock_chat, mock_search, tmp_path, language):
+    db, session = fenced(tmp_path, language)
+    linked = says(WORDS[language] + " " + INVENTED_LINK + "1")
+
+    reply, _ = run_turn(mock_chat, session, db, PLAN[language], *[linked] * (config.MAX_LINK_CORRECTIONS + 1))
+
+    assert reply == msg("no_confirmed_sources", language)
+    assert mock_chat.call_count == config.MAX_LINK_CORRECTIONS + 1
+    _, tools = run_turn(mock_chat, session, db, PLAN[language], calls(call(OFFER[language])), says(FINISHED[language]))
+    assert (tools, rows_of(db)) == ([NOT_OFFERED], [])

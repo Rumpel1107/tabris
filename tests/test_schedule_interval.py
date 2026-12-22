@@ -431,18 +431,20 @@ NOT_OFFERED = NOT_SCHEDULED + (
 )
 STORED = "Scheduled task [1] for 2026-12-16 07:00 local time. The code adds the confirmation to your reply."
 TOO_LONG = NOT_SCHEDULED + "the text is longer than 500 characters."
+PAST = NOT_SCHEDULED + "2026-12-15 07:00 is not after the user's current local time. Ask the user for a time in the future."
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
-@pytest.mark.parametrize("answered, kind, when, result, stored, made", [
-    (False, "offer", "2026-12-16 07:00", NOT_OFFERED, 0, True),
-    (False, "offer", "mañana", NOT_OFFERED, 0, True),
-    (False, "long", "2026-12-16 07:00", TOO_LONG, 0, False),
-    (True, "offer", "2026-12-16 07:00", STORED, 1, False),
-    (False, "close", "2026-12-16 07:00", STORED, 1, False),
-    (False, "other", "2026-12-16 07:00", STORED, 1, False),
+@pytest.mark.parametrize("answered, kind, when, result, stored, made, marked", [
+    (False, "offer", "2026-12-16 07:00", NOT_OFFERED, 0, True, False),
+    (False, "offer", "mañana", NOT_OFFERED, 0, True, False),
+    (False, "long", "2026-12-16 07:00", TOO_LONG, 0, False, False),
+    (True, "offer", "2026-12-16 07:00", STORED, 1, False, True),
+    (True, "offer", "2026-12-15 07:00", PAST, 0, False, False),
+    (False, "close", "2026-12-16 07:00", STORED, 1, False, False),
+    (False, "other", "2026-12-16 07:00", STORED, 1, False, False),
 ])
-def test_a_reminder_naming_the_agent_is_stored_only_in_a_turn_that_answers_an_offer(tmp_path, caplog, language, answered, kind, when, result, stored, made):
+def test_a_reminder_naming_the_agent_is_stored_only_in_a_turn_that_answers_an_offer(tmp_path, caplog, language, answered, kind, when, result, stored, made, marked):
     caplog.set_level(logging.INFO)
     db, session = setup_user(tmp_path, language)
     session.offer_answered = answered
@@ -452,6 +454,7 @@ def test_a_reminder_naming_the_agent_is_stored_only_in_a_turn_that_answers_an_of
 
     assert [row["text"] for row in rows_of(db)] == ([text] if stored else [])
     assert session.offer_made is made
+    assert session.stored_naming_agent is marked
     assert (f"schedule: user {session.user_id} — refused, not_offered" in caplog.text) is (result == NOT_OFFERED)
     assert result != NOT_OFFERED or "mensaje motivador" not in caplog.text and "motivating message" not in caplog.text
 

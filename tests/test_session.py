@@ -78,3 +78,21 @@ def test_different_keys_get_different_sessions():
     assert cli_session is not telegram_session
     cli_session.exchange_count = 3
     assert telegram_session.exchange_count == 0
+
+
+@pytest.mark.parametrize("text, words", [
+    ("Pídele a Tabris un poema", "¿Te pongo «Pídele a Tabris un mensaje motivador»?"),
+    ("Ask Tabris for a poem", "Shall I set \"Ask Tabris for a poem\"?"),
+])
+def test_a_stored_reminder_naming_the_agent_silences_its_turns_words_only(text, words):
+    session = session_module.Session()
+    session_module.open_offer_turn(session)
+    session_module.note_stored(session, text)
+    session_module.note_stored(session, "call the bank")
+    session_module.close_offer_turn(session, words)
+    assert session.offer_made is False
+
+    session_module.open_offer_turn(session)
+    assert session.stored_naming_agent is False
+    session_module.close_offer_turn(session, words)
+    assert session.offer_made is True

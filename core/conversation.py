@@ -590,6 +590,7 @@ def _user_timezone(db_path: str, user_id: int) -> str:
 
 
 def handle_turn(session, user_input, role, db_path, persona=None, images=()):
+    open_offer_turn(session)
     user_row = get_user(db_path, session.user_id)
     user_timezone = _user_timezone(db_path, session.user_id)
     facts = ()
@@ -630,7 +631,6 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
     # item 35j: only the user's own words reach the classifier, and anything short of `stable` searches
     verdict = freshness.classify(user_input)
     logger.info(f"freshness: {verdict}")
-    open_offer_turn(session)
     confirmations: dict[int, str] = {}
     try:
         result = run_with_tools(
@@ -669,6 +669,7 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
         # tool results are sources; the model's own lines are not
         seen_urls |= _urls_in(m for m in call_messages if m.get("role") == "tool")
         reply, replaced = _keep_only_traceable_links(reply, seen_urls, session.language)
+        close_offer_turn(session, reply)
         reply = _place_facts_block(
             reply, result.tools_ran, db_path, session.user_id, session.language, facts,
             written_by_code=result.withheld or replaced,
@@ -681,7 +682,6 @@ def handle_turn(session, user_input, role, db_path, persona=None, images=()):
             error = providers.EmptyReply("reply contained no text once cleaned")
             error.applied = result.applied
             raise error
-        close_offer_turn(session, reply)
         reply = end_with_confirmations(reply, confirmations)
     except Exception:
         session.offer_made = False
@@ -746,6 +746,8 @@ def safe_handle_turn(session, user_input, role, db_path, persona=None, images=()
     """Channel-agnostic entry point: never raises. Returns a generic message on model failure."""
     # only a turn that reaches the database refills this, so an undo can never reach an older turn
     session.last_turn_message_ids = []
+    # every message uses the offer up, even one refused before its turn
+    offer_made, session.offer_made = session.offer_made, False
     user_row = get_user(db_path, session.user_id)
     if user_row["deactivated_at"]:
         deadline = deletion_deadline(user_row["deactivated_at"]).astimezone(ZoneInfo(user_row["timezone"]))
@@ -767,6 +769,7 @@ def safe_handle_turn(session, user_input, role, db_path, persona=None, images=()
     if session.rate_tokens < 1:
         return msg("rate_limited", session.language)
     session.rate_tokens -= 1
+    session.offer_made = offer_made
     try:
         return handle_turn(session, user_input, role, db_path, persona, images=images)
     except providers.EmptyReply as error:

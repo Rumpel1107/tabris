@@ -8,7 +8,7 @@ still cite ids.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in
 `docs/framing.md` and in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
-## [Unreleased]
+## [v0.4.2] — 2026-12-22
 
 ### Added
 - A reminder can repeat every minute, up to 60 times a day.
