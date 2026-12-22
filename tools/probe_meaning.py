@@ -1,11 +1,11 @@
 import argparse
 import config
-import httpx
 import logging
 import statistics
 import sys
 import time
 
+from core import decisions
 from core.prompt import fence_user_input
 from core.providers import PROVIDER_CONFIG
 from tools.probe_models import _client, call_model, classify_error
@@ -13,9 +13,7 @@ from tools.probe_models import _client, call_model, classify_error
 logger = logging.getLogger(__name__)
 
 VERDICTS = ("yes", "no")
-# OpenRouter's decisions endpoint, in alpha: a call shape the project does not have (docs/35q/plan.md, header)
-DECISIONS = "decisions"
-DECISIONS_URL = "https://openrouter.ai/api/v1/decisions"
+DECISIONS = "decisions"   # OpenRouter's decisions endpoint, called as production does (core/decisions.py)
 
 SHOPPING = {"es": "cuando pregunte dónde o qué comprar", "en": "when I ask where or what to buy"}
 HEALTH = {"es": "cuando hable de mi salud o de un síntoma", "en": "when I talk about my health or a symptom"}
@@ -140,16 +138,10 @@ def decisions_verdict(body: dict, question: str = "applies") -> str | None:
 
 
 def call_decisions(payload: dict) -> tuple[float, dict]:
-    """Make one real call to the decisions endpoint, returning how long it took and the parsed body."""
+    """Make one real call as production does — its address, its timeout, its data terms —, returning how long it took and the parsed body."""
     started = time.monotonic()
-    response = httpx.post(
-        DECISIONS_URL,
-        headers={"Authorization": f"Bearer {PROVIDER_CONFIG['openrouter']['api_key']}"},
-        json=payload,
-        timeout=90,
-    )
-    response.raise_for_status()
-    return time.monotonic() - started, response.json()
+    body = decisions.call(payload["model"], payload["state"], payload["questions"])
+    return time.monotonic() - started, body
 
 
 def score(results: list[dict], fields: tuple[str, ...]) -> dict[tuple, tuple[int, int]]:

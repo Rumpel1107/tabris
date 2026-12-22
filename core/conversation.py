@@ -82,10 +82,14 @@ def role_question() -> dict:
         },
     }
 
+def read_role(answer: object) -> str | None:
+    """The role a decision model chose, or None when it is not one a message can get."""
+    choice = answer.get("choice") if isinstance(answer, dict) else None
+    return choice if choice in _routable_roles() + ["exit"] else None
+
 def route_message(user_input):
-    decided = decisions.ask("router", user_input, role_question())
-    if isinstance(decided, dict) and decided.get("choice") in _routable_roles() + ["exit"]:
-        return decided["choice"]
+    if decided := decisions.ask("router", user_input, role_question(), read_role):
+        return decided
     roles_list = "\n".join(
         f"- {role}: {config.AGENT_ROLES[role]['description']}"
         for role in _routable_roles()

@@ -167,6 +167,7 @@ MAX_HISTORY = 30    # number of recent exchanges (user+assistant) sent to the mo
 HISTORY_MAX_CHARS = 40000   # combined size of that whole window, not of one message: whichever bound runs out first wins, so one bulky turn cannot crowd out the rest of the call
 HISTORY_MESSAGE_MAX_CHARS = 10000   # one older message's share of that window when sent to the model; the latest reply is sent whole and what is stored is never cut (35u)
 PROVIDER_TIMEOUT = 15   # seconds to wait for a provider before giving up and trying the next fallback
+DECISION_TIMEOUT = 3    # seconds one decision call may take: a message asks two before any reply, and the slowest measured took 0.86 (D29)
 EMBED_TIMEOUT = 4
 EMBED_BATCH = 100
 EMBED_FILL_BATCHES = 10

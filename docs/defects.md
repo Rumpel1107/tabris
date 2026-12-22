@@ -67,6 +67,7 @@ The class names the shape of the mistake, not the area of code. Reuse one whenev
 | scope-checked-by-the-caller | A rule about whose data it is holds only because today's caller obeys it, not in the function that owns the data | DEF-26 |
 | input-checked-after-the-cost | An input that will fail is found out only after the paid or slow work it was meant to guard | DEF-27 |
 | model-computes-what-code-should | A tool leaves the model to work out what a rule could compute — a series of times, an end date — so the model computes it, wrongly or many times over (constitution 1) | DEF-30 |
+| probe-lot-missing-a-kind | A probe's lot holds no case of a kind of message production gets, so the probe passes on what it never asked | DEF-31 |
 | option-silently-ignored | An option is accepted and then has no effect, so a run reads as measuring what it never did | DEF-28 |
 
 ## Notes

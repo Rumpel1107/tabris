@@ -41,7 +41,7 @@ def decision_question() -> dict:
     }
 
 
-def read_decision(answer: dict | None) -> str | None:
+def read_decision(answer: object) -> str | None:
     """One half or more reads as fresh, below it as stable; an answer with no probability is no verdict."""
     value = decisions.probability(answer)
     return None if value is None else "fresh" if value >= 0.5 else "stable"
@@ -57,7 +57,7 @@ def classify(user_input: str) -> str:
     """Ask the router role whether the answer can have changed since training: 'fresh', 'stable' or 'no verdict' (item 35j)."""
     if not user_input.strip():
         return "stable"   # no words, nothing that can have changed
-    if decided := read_decision(decisions.ask("router", user_input, decision_question())):
+    if decided := decisions.ask("router", user_input, decision_question(), read_decision):
         return decided
     try:
         return parse_verdict(providers.chat("router", classifier_prompt(user_input)).content) or NO_VERDICT

@@ -26,7 +26,8 @@ def stable_verdict(request):
 def no_decisions(request):
     """No decision model answers, so the written models are asked, unless the test opts into the call: it is paid (D29)."""
     if request.node.get_closest_marker("real_decisions"):
-        yield
+        with patch("core.decisions.deadline.post", side_effect=RuntimeError("the test replaced no network")):
+            yield
         return
     with patch("core.decisions.call", side_effect=RuntimeError("not called in tests")):
         yield

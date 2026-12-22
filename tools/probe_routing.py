@@ -7,6 +7,7 @@ import time
 
 # the questions under measurement are the ones production asks: they live in core and are only imported here
 from core import conversation, decisions, providers
+from tools.probe_models import roster_effort
 
 CASES = [
     # (expected role, message); both languages for every kind
@@ -56,7 +57,7 @@ def ask(link: dict, text: str) -> tuple[float, str]:
     role = config.AGENT_ROLES["router"]
     links, role["providers"] = role["providers"], [link]
     failures = []
-    original_call, original_chat = decisions.call, providers._call_provider
+    original_call, original_chat = decisions.call, providers.chat
 
     def watched(function):
         def run(*args, **kwargs):
@@ -67,15 +68,22 @@ def ask(link: dict, text: str) -> tuple[float, str]:
                 raise
         return run
 
-    decisions.call, providers._call_provider = watched(original_call), watched(original_chat)
+    def written(*args, **kwargs):
+        response = original_chat(*args, **kwargs)
+        word = (response.content or "").strip().lower()
+        if word not in conversation._routable_roles() + ["exit"]:
+            raise ValueError("the answer names no role")
+        return response
+
+    decisions.call, providers.chat = watched(original_call), watched(written)
     try:
         started = time.monotonic()
         answer = conversation.route_message(text)
         seconds = time.monotonic() - started
     finally:
         role["providers"] = links
-        decisions.call, providers._call_provider = original_call, original_chat
-    if failures:   # production answers 'general' on a failure, which would read here as a hit
+        decisions.call, providers.chat = original_call, original_chat
+    if failures:   # production answers 'general' on a failure or an unusable answer, which would read here as a hit
         raise failures[0]
     return seconds, answer
 
@@ -84,14 +92,15 @@ def main(argv=None) -> int:
     """Run the lot on one model and print the hits, every miss and the time added per call."""
     parser = argparse.ArgumentParser(description="Ask one model which role answers each message of a fixed lot.")
     parser.add_argument("model", help="Model id as models.toml spells it")
-    parser.add_argument("--effort", help="Effort asked of a model that takes one")
+    parser.add_argument("--effort", help="Effort asked of a model that takes one (default: the one the router list asks of it)")
     parser.add_argument("--rounds", type=int, default=3, help="Calls per message (default 3)")
     args = parser.parse_args(argv)
     link = config.model_link(args.model)
     if link is None:
         parser.error(f"'{args.model}' names no known provider")
-    if args.effort:
-        link["effort"] = args.effort
+    effort = args.effort or roster_effort("router", link["provider"], link["model"])
+    if effort:
+        link["effort"] = effort
     times, errors, misses = [], [], []
     for expected, text in CASES:
         for _ in range(args.rounds):

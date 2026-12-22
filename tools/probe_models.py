@@ -189,12 +189,19 @@ def _create(client, provider: str, **arguments):
     return client.chat.completions.create(**arguments)
 
 
+def roster_effort(role: str, provider: str, model: str) -> str | None:
+    """The effort production asks of a role's model, or None when it asks for none or the model is not in the role."""
+    return next((link.get("effort") for link in config.AGENT_ROLES[role]["providers"]
+                 if (link["provider"], link["model"]) == (provider, model)), None)
+
+
 def call_model(
-    client, provider: str, model: str, messages: list[dict], temperature: float = 0.7,
+    client, provider: str, model: str, messages: list[dict], temperature: float = 0.7, effort: str | None = None,
 ) -> tuple[float, str]:
     """Make one real call, returning how long it took and what came back."""
     started = time.monotonic()
-    response = _create(client, provider, model=model, messages=messages, temperature=temperature)
+    extra = {"effort": effort} if effort else {}
+    response = _create(client, provider, model=model, messages=messages, temperature=temperature, **extra)
     return time.monotonic() - started, (response.choices[0].message.content or "").strip()
 
 

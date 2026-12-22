@@ -1,6 +1,7 @@
 import os
 import sys
 
+import config
 import pytest
 from unittest.mock import patch
 
@@ -79,3 +80,20 @@ def test_the_score_counts_misses_per_class():
         "abuse": (1, 1),
         "stable": (0, 1),
     }
+
+
+@pytest.mark.parametrize("effort", ["low", None])
+def test_a_model_of_the_list_is_measured_at_the_effort_production_asks(monkeypatch, effort):
+    link = {"provider": "anthropic", "model": "writer", **({"effort": effort} if effort else {})}
+    monkeypatch.setitem(config.AGENT_ROLES["router"], "providers", [link])
+    with patch("tools.probe_models._create") as create:
+        create.return_value.choices[0].message.content = "stable"
+        assert probe_freshness.ask(object(), "anthropic", "writer", "hola", None)[1] == "stable"
+    assert create.call_args.kwargs.get("effort") == effort
+
+
+def test_a_decision_is_asked_through_productions_own_call():
+    body = {"answers": {"fresh": {"noul": 0.1}}, "usage": {"cost": 0.5}}
+    with patch("core.decisions.call", return_value=body) as call:
+        assert probe_freshness.ask(None, "decisions", "vendor/decider", "hola", None)[1:] == ("stable", body["answers"], 0.5)
+    assert call.call_args.args[:2] == ("vendor/decider", "hola")

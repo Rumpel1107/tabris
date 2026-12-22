@@ -23,7 +23,7 @@ A candidate for `general` also runs `python -m tools.probe_schedule [--model <pr
 
 ## Changing the freshness classifier
 
-Its two wordings, `classifier_prompt` for the models that write and `decision_question` for the decision model, live in `core/freshness.py`, and `tools/probe_freshness.py` imports both from there, so what the probe measures is what production runs. The same `router` list also chooses who answers: `role_question` and `route_message`, in `core/conversation.py`, are measured by `tools/probe_routing.py MODEL`, the model spelled as in `models.toml`, 3 runs a case. Change the prompt or the `router` roster only after the probe has run against the new wording or model.
+Its two wordings, `classifier_prompt` for the models that write and `decision_question` for the decision model, live in `core/freshness.py`, and `tools/probe_freshness.py` imports both from there, so what the probe measures is what production runs. The same `router` list also chooses who answers: `role_question` and `route_message`, in `core/conversation.py`, are measured by `tools/probe_routing.py MODEL`, the model spelled as in `models.toml`, 3 runs a case. Both ask a model of the list at the effort the list gives it, and a decision model through `core/decisions.py`, so one slower than `DECISION_TIMEOUT` is an error there as in production. Change the prompt or the `router` roster only after the probe has run against the new wording or model.
 
 ## Changing memory distillation
 

@@ -94,7 +94,9 @@
 
 ## 2026-12-22 — Aligned with the method
 
-Up to 21ebd5a, 1 rule commit read. A container a test starts keeps no volume once gone: Tabris's tests start no container, nothing to change.
+Up to 82915123767b, 1 rule commit read. A small change to a screen is decided without the owner, and a paid call its estimate named is not asked again while the cap has room: no Tabris file states either rule, nothing to change.
+
+Earlier the same day, up to 21ebd5a, 1 rule commit read. A container a test starts keeps no volume once gone: Tabris's tests start no container, nothing to change.
 
 ## 2026-12-21 — Aligned with the method
 

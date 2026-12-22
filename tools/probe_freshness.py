@@ -6,12 +6,11 @@ import sys
 import time
 
 # the prompt under measurement is the one production runs: it lives in core and is only imported here
-from core import decisions
 from core.freshness import classifier_prompt, decision_question, parse_verdict, read_decision
 from core.prompt import fence_user_input
 from core.providers import PROVIDER_CONFIG
 from tools import probe_meaning
-from tools.probe_models import _client, call_model, classify_error
+from tools.probe_models import _client, call_model, classify_error, roster_effort
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +178,7 @@ def context_prompt(before: str, user_input: str) -> list[dict]:
 def decisions_payload(model: str, user_input: str, before: str | None = None) -> dict:
     """The question production asks a decision model; the messages travel as the state, never inside the question."""
     state = user_input if before is None else f"Previous message: {before}\nLatest message: {user_input}"
-    return {"model": model, "state": state, "questions": {"fresh": decision_question()}, "provider": decisions.PREFERENCES}
+    return {"model": model, "state": state, "questions": {"fresh": decision_question()}}
 
 
 def decisions_verdict(body: dict) -> str | None:
@@ -217,7 +216,8 @@ def ask(
         return seconds, decisions_verdict(body), body.get("answers"), float((body.get("usage") or {}).get("cost") or 0)
     prompt = classifier_prompt(text) if before is None else context_prompt(before, text)
     temperature = config.AGENT_ROLES["router"]["temperature"]   # the real router's setting, or the comparison ranks noise
-    seconds, answer = call_model(client, provider, model, prompt, temperature=temperature)
+    seconds, answer = call_model(client, provider, model, prompt, temperature=temperature,
+                                 effort=roster_effort("router", provider, model))
     return seconds, parse_verdict(answer), answer, 0.0
 
 
