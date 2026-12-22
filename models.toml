@@ -13,7 +13,8 @@ models = ["deepseek:deepseek-chat", "thinkingmachines/inkling-2-small", "openai/
 models = ["openai/gpt-6-luna", "z-ai/glm-5.3-flash"]
 
 [router]
-models = ["groq:openai/gpt-oss-20b", "gemini:gemini-3.5-flash-lite", "deepseek:deepseek-chat"]
+models = ["decisions:typesafe/jev-1.13", "anthropic:claude-sonnet-5-5", "deepseek:deepseek-chat"]
+effort = { "anthropic:claude-sonnet-5-5" = "low" }
 
 [transcribe]
 models = ["groq:whisper-large-v3-turbo"]

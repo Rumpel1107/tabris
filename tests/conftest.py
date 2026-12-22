@@ -9,6 +9,7 @@ settings.load_profile("repeatable")
 def pytest_configure(config):
     config.addinivalue_line("markers", "real_verdict: the test exercises the freshness classifier itself")
     config.addinivalue_line("markers", "real_embeddings: the test exercises the vector fill itself")
+    config.addinivalue_line("markers", "real_decisions: the test exercises the decision call itself, over a replaced network")
 
 
 @pytest.fixture(autouse=True)
@@ -18,6 +19,16 @@ def stable_verdict(request):
         yield
         return
     with patch("core.freshness.classify", new=lambda user_input: "stable"):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def no_decisions(request):
+    """No decision model answers, so the written models are asked, unless the test opts into the call: it is paid (D29)."""
+    if request.node.get_closest_marker("real_decisions"):
+        yield
+        return
+    with patch("core.decisions.call", side_effect=RuntimeError("not called in tests")):
         yield
 
 

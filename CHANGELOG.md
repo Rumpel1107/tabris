@@ -8,6 +8,14 @@ still cite ids.
 Nothing before `v0.1.15` is reconstructed here — that history lives in the tags, in
 `docs/framing.md` and in `docs/defects.md`. *Why: rebuilt from commit archaeology it would invent detail nobody recorded.*
 
+## [Unreleased]
+
+### Changed
+- Before answering, Tabris reads each message through a service asked not to keep it; Google's Gemini no longer receives your messages.
+
+### Fixed
+- Asked for something at a later hour, such as the week's news every Monday, Tabris no longer searches and answers it right away.
+
 ## [v0.4.2] — 2026-12-22
 
 ### Added

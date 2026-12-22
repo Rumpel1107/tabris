@@ -23,7 +23,7 @@ A candidate for `general` also runs `python -m tools.probe_schedule [--model <pr
 
 ## Changing the freshness classifier
 
-Its prompt lives in `core/freshness.py`, and `tools/probe_freshness.py` imports it from there, so what the probe measures is what production runs. Change the prompt or the `router` roster only after the probe has run against the new wording or model.
+Its two wordings, `classifier_prompt` for the models that write and `decision_question` for the decision model, live in `core/freshness.py`, and `tools/probe_freshness.py` imports both from there, so what the probe measures is what production runs. The same `router` list also chooses who answers: `role_question` and `route_message`, in `core/conversation.py`, are measured by `tools/probe_routing.py MODEL`, the model spelled as in `models.toml`, 3 runs a case. Change the prompt or the `router` roster only after the probe has run against the new wording or model.
 
 ## Changing memory distillation
 
@@ -35,7 +35,7 @@ Its instruction lives in `distillation_prompt` in `core/memory_manager.py`, and 
 
 ## Changing the location prompt
 
-`location_prompt` lives in `core/onboarding.py` and `tools/probe_location.py` imports it. A change to the `router` roster runs both probes — this one and the freshness classifier's. Groq and Gemini refuse a lot sent at full speed; `--pause 2.5` and `--pause 4.5` held for them on 2026-10-16.
+`location_prompt` lives in `core/onboarding.py` and `tools/probe_location.py` imports it. A change to the `router` roster runs three probes — this one, on the models that write, the freshness classifier's and the role choice's. Groq and Gemini refuse a lot sent at full speed; `--pause 2.5` and `--pause 4.5` held for them on 2026-10-16.
 
 ## Probing fact selection
 

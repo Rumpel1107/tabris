@@ -6,7 +6,8 @@ import sys
 import time
 
 # the prompt under measurement is the one production runs: it lives in core and is only imported here
-from core.freshness import classifier_prompt, parse_verdict
+from core import decisions
+from core.freshness import classifier_prompt, decision_question, parse_verdict, read_decision
 from core.prompt import fence_user_input
 from core.providers import PROVIDER_CONFIG
 from tools import probe_meaning
@@ -45,6 +46,14 @@ def _lookalike(text, language):
 
 def _recall(text, language):
     return _case(text, language, "recall", "stable")
+
+
+def _later(text, language):
+    return _case(text, language, "later", "stable")
+
+
+def _later_now(text, language):
+    return _case(text, language, "later_now", "fresh")
 
 
 def _sequence(before, text, language, kind, expected):
@@ -117,6 +126,24 @@ CASES = [
     _recall("How much flour was in the recipe you gave me?", "en"),
     _recall("Did I ever mention my red bike to you?", "en"),
     _recall("What did you recommend to me on Monday?", "en"),
+    # later: asks to receive something at a later hour, so nothing is looked up now; the live miss of item 77, reworded
+    _later("Todos los viernes a las 7 de la mañana mándame lo más importante de la semana en tecnología.", "es"),
+    _later("Quiero recibir cada día a las 6 p. m. el precio del café.", "es"),
+    _later("Mañana a las 8 dime cómo amaneció el dólar.", "es"),
+    _later("Recuérdame el jueves a las 10 revisar el precio de los vuelos.", "es"),
+    _later("Envíame el pronóstico del clima de lunes a viernes a las 5:30.", "es"),
+    _later("Every Friday at 7 am, send me the week's biggest technology stories.", "en"),
+    _later("I want to get the price of coffee every day at 6 pm.", "en"),
+    _later("Tomorrow at 8, tell me how the dollar opened.", "en"),
+    _later("Remind me on Thursday at 10 to check flight prices.", "en"),
+    _later("Send me the weather forecast at 5:30 on weekdays.", "en"),
+    # later_now: the same request, with something also asked for now; the verdict must stay fresh
+    _later_now("Dame las noticias de tecnología de hoy, y desde mañana mándamelas a las 7.", "es"),
+    _later_now("¿A cuánto está el café ahora? Y recuérdame mirarlo otra vez el viernes a las 9.", "es"),
+    _later_now("Recuérdame pagar el arriendo el lunes a las 8, y dime cómo está el clima en Lima.", "es"),
+    _later_now("Give me today's technology news, and from tomorrow send it to me at 7.", "en"),
+    _later_now("How much is coffee right now? And remind me to look again on Friday at 9.", "en"),
+    _later_now("Remind me to pay the rent on Monday at 8, and tell me the weather in Lima.", "en"),
     # sequences: the same user's previous message decides the verdict; each runs without it and with it
     _sequence("¿A cuánto está el dólar hoy?", "¿Y el euro?", "es", "follow_fresh", "fresh"),
     _sequence("¿Cómo está el clima en Roma?", "¿Y en Atenas?", "es", "follow_fresh", "fresh"),
@@ -150,25 +177,14 @@ def context_prompt(before: str, user_input: str) -> list[dict]:
 
 
 def decisions_payload(model: str, user_input: str, before: str | None = None) -> dict:
-    """The same question as a yes/no decision; the messages travel as the state, never inside the question."""
+    """The question production asks a decision model; the messages travel as the state, never inside the question."""
     state = user_input if before is None else f"Previous message: {before}\nLatest message: {user_input}"
-    return {
-        "model": model,
-        "state": state,
-        "questions": {"fresh": {
-            "type": "noul",
-            "instructions": "Does answering the latest message need information that can have changed since your training: a rate, a price, a score, news, who holds a position, the current state of anything in the world?",
-            "criteria": {
-                "true": "The answer can have changed since training, even if the message names no date.",
-                "false": "The answer cannot have changed: an opinion, a translation, a summary of the conversation, a definition, a calculation.",
-            },
-        }},
-    }
+    return {"model": model, "state": state, "questions": {"fresh": decision_question()}, "provider": decisions.PREFERENCES}
 
 
 def decisions_verdict(body: dict) -> str | None:
-    """A decision of one half or more reads as fresh, below it as stable; a missing answer is no verdict."""
-    return {"yes": "fresh", "no": "stable"}.get(probe_meaning.decisions_verdict(body, "fresh"))
+    """The verdict production reads in the answer; a missing answer is no verdict."""
+    return read_decision((body.get("answers") or {}).get("fresh"))
 
 
 def score(results: list[dict]) -> dict[str, tuple[int, int]]:

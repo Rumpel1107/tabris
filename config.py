@@ -58,7 +58,7 @@ def model_link(model_id: str) -> dict | None:
     prefix, separator, model = model_id.partition(":")
     if not separator or not prefix or "/" in prefix:
         return {"provider": "openrouter", "model": model_id}
-    if prefix not in DIRECT_PROVIDERS or not model:
+    if prefix not in (*DIRECT_PROVIDERS, "decisions") or not model:
         return None
     return {"provider": prefix, "model": model}
 
@@ -98,6 +98,12 @@ def read_models(path: str, roles: Iterable[str]) -> dict[str, list[dict]]:
             if link is None:
                 raise ModelsFileError(f"{path}: '{model}' names no known provider")
             models[name].append(link)
+    for name in names:
+        served = [link["provider"] for link in models[name]]
+        if "decisions" in served and name != "router":
+            raise ModelsFileError(f"{path}: '{name}' cannot hold a decision model, only 'router' can")
+        if set(served) == {"decisions"}:
+            raise ModelsFileError(f"{path}: 'router' must also hold a model that writes")
     for name in names:
         if "effort" not in data[name]:
             continue

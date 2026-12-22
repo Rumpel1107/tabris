@@ -85,7 +85,7 @@ def _call_provider(provider, model, messages, tools=None, temperature=None, time
     return ChatResponse(content=message.content, tool_calls=message.tool_calls)
 
 def chat(role, messages, tools=None, tool_choice=None):
-    attempts = ROLES[role]["providers"]
+    attempts = [link for link in ROLES[role]["providers"] if link["provider"] != "decisions"]   # those choose, they never write
     temperature = ROLES[role].get("temperature")
     timeout = ROLES[role].get("timeout")
     last_error = None

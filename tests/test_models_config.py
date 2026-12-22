@@ -13,7 +13,7 @@ FIXTURE = {
     "code": [("openrouter", "openai/gpt-6-luna"), ("openrouter", "deepseek/deepseek-v4.1-flash-1017"), ("openrouter", "z-ai/glm-5.3"), ("deepseek", "deepseek-chat")],
     "memory": [("deepseek", "deepseek-chat"), ("openrouter", "thinkingmachines/inkling-2-small"), ("openrouter", "openai/gpt-6-luna")],
     "vision": [("openrouter", "openai/gpt-6-luna"), ("openrouter", "z-ai/glm-5.3-flash")],
-    "router": [("groq", "openai/gpt-oss-20b"), ("gemini", "gemini-3.5-flash-lite"), ("deepseek", "deepseek-chat")],
+    "router": [("decisions", "typesafe/jev-1.13"), ("anthropic", "claude-sonnet-5-5"), ("deepseek", "deepseek-chat")],
 }
 IDS = ["claude-sonnet-5-5", "deepseek-chat", "openai/gpt-oss-120b", "z-ai/glm-5.2", "openai/gpt-5-nano", "z-ai/glm-5.3-flash",
        "bytedance-seed/seed-1.6-flash", "openai/gpt-oss-20b", "gemini-3.5-flash-lite", "whisper-large-v3-turbo",
@@ -33,6 +33,8 @@ def test_started_tabris_calls_the_same_models_in_the_same_order(started):
         expected = [{"provider": p, "model": m} for p, m in chain]
         if role == "general":
             expected[0]["effort"] = "medium"
+        if role == "router":
+            expected[1]["effort"] = "low"
         assert started.AGENT_ROLES[role]["providers"] == expected
     assert started.TRANSCRIBE_PROVIDERS == ["groq"]
     assert started.TRANSCRIBE_MODEL == "whisper-large-v3-turbo"
@@ -76,6 +78,9 @@ NON_EMPTY = "must hold only a non-empty list 'models' of model ids"
     (valid_file(memory='models = ["deepseek:deepseek-chat", 3]'), f"'memory' {NON_EMPTY}", True),
     (valid_file(vision='models = ["openai/gpt-5-nano"]\ntemperature = 0.7'), f"'vision' {NON_EMPTY}", True),
     (valid_file(general='models = ["openai:gpt-5"]'), "'openai:gpt-5' names no known provider", True),
+    (valid_file(general='models = ["decisions:typesafe/jev-1.13", "deepseek:deepseek-chat"]'),
+     "'general' cannot hold a decision model, only 'router' can", True),
+    (valid_file(router='models = ["decisions:typesafe/jev-1.13"]'), "'router' must also hold a model that writes", True),
     (valid_file(general='models = ["deepseek:"]'), "'deepseek:' names no known provider", True),
     (valid_file(transcribe='models = ["whisper-large-v3-turbo"]'),
      "'whisper-large-v3-turbo' names no transcription provider", True),

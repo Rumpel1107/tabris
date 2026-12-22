@@ -2,6 +2,14 @@
 
 Las mismas entradas que `CHANGELOG.md`, en español: cada versión, su fecha y lo que cambió en lo que ve o hace quien usa Tabris, en sus palabras, sin nada interno ni ids de defectos. La más nueva arriba. Empieza en `v0.2.3`; lo anterior está solo en inglés.
 
+## [Unreleased]
+
+### Cambiado
+- Antes de responder, Tabris lee cada mensaje con un servicio al que le pide no guardarlo; Gemini, de Google, ya no recibe tus mensajes.
+
+### Corregido
+- Si le pides algo para una hora futura, como las noticias de la semana cada lunes, Tabris ya no lo busca ni lo responde en ese momento.
+
 ## [v0.4.2] — 2026-12-22
 
 ### Agregado

@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 VERDICTS = ("yes", "no")
 # OpenRouter's decisions endpoint, in alpha: a call shape the project does not have (docs/35q/plan.md, header)
 DECISIONS = "decisions"
-DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
+DECISIONS_URL = "https://openrouter.ai/api/v1/decisions"
 
 SHOPPING = {"es": "cuando pregunte dónde o qué comprar", "en": "when I ask where or what to buy"}
 HEALTH = {"es": "cuando hable de mi salud o de un síntoma", "en": "when I talk about my health or a symptom"}
